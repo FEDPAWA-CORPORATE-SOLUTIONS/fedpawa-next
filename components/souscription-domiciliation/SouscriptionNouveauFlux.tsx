@@ -133,6 +133,14 @@ const INITIAL: SouscriptionState = {
 export default function SouscriptionNouveauFlux({
   locale = "fr",
 }: SouscriptionNouveauFluxProps) {
+  /**
+   * ============================================================================
+   * DRAFT RECOVERY (Signature → Paiement) — voir DRAFT_RECOVERY.md dans ce
+   * même dossier pour la spécification cible du comportement attendu
+   * (récupération draftId, chargement API, pré-remplissage /me, sauvegarde
+   * localStorage, remplacement des alert par DebugDialog).
+   * ============================================================================
+   */
   const t = getPageDictionary(locale, "souscription_domiciliation");
   const routes = routesFor(locale);
   const verif = useEmailVerification();
@@ -169,6 +177,7 @@ export default function SouscriptionNouveauFlux({
   const [paymentTransactionId, setPaymentTransactionId] = useState<string | null>(null);
   const [auditEntries, setAuditEntries] = useState<{ timestamp: string; action: string; ip: string; details: Record<string, unknown> }[]>([]);
   const [pdfHash, setPdfHash] = useState<string | null>(null);
+  const [debugDialog, setDebugDialog] = useState<{ title: string; message: string } | null>(null);
 
   const otpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -203,8 +212,20 @@ export default function SouscriptionNouveauFlux({
   // Récupère le draftId depuis la redirection de GeneriqueFormulaire
   useEffect(() => {
     const stored = localStorage.getItem(REDIRECT_DRAFT_ID_KEY);
+    const id = stored ? parseInt(stored, 10) : NaN;
+    console.log("[BLOCAGE 8A] LECTURE DRAFT ID :", {
+      stored,
+      id,
+      isNaN: isNaN(id),
+      draftIdAvant: draftId,
+    });
+    const bloc8AMsg = "DEBUG BLOCAGE 8A — LECTURE DRAFT ID :\n" +
+      "stored: " + stored + "\n" +
+      "id parseInt: " + id + "\n" +
+      "isNaN: " + isNaN(id) + "\n" +
+      "draftId avant: " + draftId;
+    setDebugDialog({ title: "BLOCAGE 8A — LECTURE DRAFT ID", message: bloc8AMsg });
     if (stored && !draftId) {
-      const id = parseInt(stored, 10);
       if (!isNaN(id)) {
         setDraftId(id);
         setStep("sign");
@@ -219,6 +240,22 @@ export default function SouscriptionNouveauFlux({
     (async () => {
       try {
         const d = await apiAuthGet<Draft>(`/api/v1/souscription/${draftId}`);
+        console.log("[BLOCAGE 8B] CHARGEMENT DRAFT API :", {
+          draftId,
+          url: '/api/v1/souscription/' + draftId,
+          dStatus: d?.status || 'aucun',
+          dContratDataPresent: !!d?.contrat_data,
+          dPrix: d?.prix || 'aucun',
+          dFlowToken: d?.flow_token || 'aucun',
+        });
+        const bloc8BMsg = "DEBUG BLOCAGE 8B — CHARGEMENT DRAFT API :\n" +
+          "draftId: " + draftId + "\n" +
+          "appel: /api/v1/souscription/" + draftId + "\n" +
+          "d.status: " + (d?.status || 'aucun') + "\n" +
+          "d.contrat_data: " + (d?.contrat_data ? 'présent' : 'absent') + "\n" +
+          "d.prix: " + (d?.prix || 'aucun') + "\n" +
+          "d.flow_token: " + (d?.flow_token || 'aucun');
+        setDebugDialog({ title: "BLOCAGE 8B — CHARGEMENT DRAFT API", message: bloc8BMsg });
         if (d && d.status === 'ok') {
           setForm({
             statutStructure: d.statutStructure ?? "existante",
@@ -252,8 +289,17 @@ export default function SouscriptionNouveauFlux({
           setPrix(d.prix || 0);
           setFlowToken(d.flow_token || null);
         }
-      } catch {
-        /* draft non lisible via API → état initial */
+      } catch (err: any) {
+        console.log("[BLOCAGE 8C] ERREUR API APRÈS REDIRECTION :", {
+          draftId,
+          errMessage: err?.message || 'inconnu',
+          errStatus: err?.status || 'inconnu',
+        });
+        const bloc8CMsg = "DEBUG BLOCAGE 8C — ERREUR API APRÈS REDIRECTION :\n" +
+          "draftId: " + draftId + "\n" +
+          "erreur: " + (err?.message || 'inconnu') + "\n" +
+          "statut: " + (err?.status || 'inconnu');
+        setDebugDialog({ title: "BLOCAGE 8C — ERREUR API APRÈS REDIRECTION", message: bloc8CMsg });
       }
     })();
   }, [draftId]);
@@ -1191,6 +1237,32 @@ export default function SouscriptionNouveauFlux({
       </div>
     </>
   );
+
+  {/* Debug dialog — replaces all alert() calls with COPY + CLOSE buttons */}
+  {debugDialog && (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(8,12,24,0.7)", backdropFilter: "blur(2px)", zIndex: 10000, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+      <div style={{ background: "var(--color-bg-main)", borderRadius: 14, maxWidth: 700, width: "100%", maxHeight: "80vh", padding: 0, boxShadow: "0 20px 60px rgba(0,0,0,0.4)", border: "1px solid var(--color-border)", overflow: "hidden", display: "flex", flexDirection: "column" }}>
+        <div style={{ padding: 20, borderBottom: "1px solid var(--color-border)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <h3 style={{ margin: 0, fontSize: "1.1rem" }}>{debugDialog!.title}</h3>
+          <button type="button" onClick={() => setDebugDialog(null)} style={{ background: "none", border: "none", cursor: "pointer", fontSize: "1.5rem", lineHeight: 1, padding: 0, color: "var(--color-text-muted)" }}>&times;</button>
+        </div>
+        <div style={{ padding: 20, overflowY: "auto", flex: 1 }}>
+          <pre style={{ margin: 0, fontSize: "0.8rem", lineHeight: 1.5, whiteSpace: "pre-wrap", wordBreak: "break-all", color: "var(--color-text)" }}>{debugDialog!.message}</pre>
+        </div>
+        <div style={{ padding: "16px 20px", borderTop: "1px solid var(--color-border)", display: "flex", gap: 10, justifyContent: "flex-end" }}>
+          <button type="button" className="btn btn-outline" onClick={() => {
+            navigator.clipboard.writeText(debugDialog!.message).then(() => setDebugDialog(null));
+          }}>
+            COPIER
+          </button>
+          <button type="button" className="btn btn-primary" onClick={() => setDebugDialog(null)}>
+            FERMER
+          </button>
+        </div>
+      </div>
+    </div>
+  )}
+
 }
 
 // ============================================================================

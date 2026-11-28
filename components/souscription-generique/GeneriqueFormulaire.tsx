@@ -238,6 +238,33 @@ function isFieldRequired(field: FieldSpec, form: Record<string, any>): boolean {
   return field.required ?? false;
 }
 
+/**
+ * Détermine si un brouillon contient des saisies utilisateur réelles.
+ * Ignore les métadonnées (step, savedAt, statutStructure) et les collections
+ * vides (options, files). Retourne false si le brouillon est vide ou invalide.
+ */
+function isDraftMeaningful(draft: Record<string, any>, spec: FormSpec): boolean {
+  const empty = emptyState(spec);
+  const ignoredKeys = ["step", "savedAt", "options", "files"];
+  const keys = Object.keys(draft);
+  if (keys.length === 0) return false;
+  let meaningful = false;
+  for (const k of keys) {
+    if (ignoredKeys.includes(k)) continue;
+    const ev = empty[k];
+    const v = draft[k];
+    if (ev === undefined) continue;
+    if (Array.isArray(ev)) {
+      if (JSON.stringify(ev) !== JSON.stringify(v)) meaningful = true;
+    } else if (typeof ev === "object" && ev !== null) {
+      if (JSON.stringify(ev) !== JSON.stringify(v)) meaningful = true;
+    } else if (ev !== v) {
+      meaningful = true;
+    }
+  }
+  return meaningful;
+}
+
 // ============================================================================
 // Composant DropzoneGen — extrait hors de GeneriqueFormulaire
 // Modèle identique à l'ancien formulaire (SouscriptionNouveauFlux.tsx) :
@@ -316,6 +343,13 @@ interface GeneriqueFormulaireProps {
 }
 
 export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFormulaireProps) {
+  /**
+   * ============================================================================
+   * DRAFT RECOVERY — voir DRAFT_RECOVERY.md dans ce même dossier pour la
+   * documentation complète du fonctionnement (sauvegarde localStorage, chargement,
+   * modal de reprise, boutons Reprendre/Recommencer, corrections de bugs).
+   * ============================================================================
+   */
   const t = getPageDictionary(locale, "generiqueFormulaire");
   const routes = routesFor(locale);
   const verif = useEmailVerification();
@@ -331,8 +365,13 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [kycDoneServer, setKycDoneServer] = useState<string | null>(null);
   const meRef = useRef<Record<string, string | undefined> | null>(null);
+  const hasPendingDraft = useRef(false);
+  // Mis à true par resumeDraft/restartDraft pour sauter la sauvegarde immédiate
+  // qui sinon ré-écrirait le brouillon dans localStorage juste après sa suppression.
+  const skipNextSave = useRef(false);
   const [invoice, setInvoice] = useState<{ dateStr: string; num: string } | null>(null);
   const [isCreationStructure, setIsCreationStructure] = useState(spec.statutStructure ? false : true);
+  const [debugDialog, setDebugDialog] = useState<{ title: string; message: string } | null>(null);
 
   const TOTAL_STEPS = spec.totalSteps;
   const DRAFT_KEY = spec.localStorageKey;
@@ -361,10 +400,17 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
         const me = await fetchMe();
         if (me && (me as any).authenticated) {
           meRef.current = me as unknown as Record<string, string | undefined>;
-          spec.autoFillFromMe?.forEach((key) => {
-            const src = meRef.current![meKeyFor(key)];
-            if (!src) return;
-            if (!form[key]) set(key, src);
+          // Auto-remplissage direct via setForm : ne PAS utiliser set() ici,
+          // sinon hasUserEdited.current passerait à true et le save effect
+          // créerait un brouillon "fantôme" sans aucune saisie utilisateur.
+          setForm((prev) => {
+            const next: Record<string, any> = { ...prev };
+            spec.autoFillFromMe?.forEach((key) => {
+              const src = meRef.current![meKeyFor(key)];
+              if (!src) return;
+              if (!next[key]) next[key] = src;
+            });
+            return next;
           });
           if (me.kyc_status) setKycDoneServer(me.kyc_status);
         }
@@ -391,89 +437,131 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
   }, [spec.urlPackParam]);
 
   // ---------- Chargement brouillon ----------
+
   useEffect(() => {
+    console.log("[DRAFT] useEffect chargement : DRAFT_KEY =", DRAFT_KEY);
     try {
       const raw = localStorage.getItem(DRAFT_KEY);
+      console.log("[DRAFT] raw depuis localStorage :", raw ? raw.substring(0, 200) + "..." : "null");
       if (!raw) return;
-      const d = JSON.parse(raw);
-      const empty = emptyState(spec);
-      // Clés ignorées dans la comparaison de vide (métadonnées ou champs spéciaux)
-      const ignoredKeys = ["step", "savedAt", "options", "files", "statutStructure"];
-      const isEmpty = Object.entries(d).every(([k, v]) => {
-        if (ignoredKeys.includes(k)) return true;
-        const ev = empty[k];
-        if (ev === undefined) return true;
-        if (Array.isArray(ev)) return JSON.stringify(ev) === JSON.stringify(v);
-        if (typeof ev === "object" && ev !== null) return JSON.stringify(ev) === JSON.stringify(v);
-        return ev === v;
-      });
-      if (!isEmpty) {
-        setSavedDraft(d);
-      } else {
-        // Brouillon vide (aucune donnée de formulaire saisie) : nettoyer localStorage
-        // pour éviter l'affichage d'une modal de reprise avec un formulaire vierge.
+      let d: any;
+      try {
+        d = JSON.parse(raw);
+      } catch {
+        // JSON invalide : supprimer la clé et ne pas afficher la modale
+        console.log("[DRAFT] JSON invalide, suppression de la clé");
         try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignoré */ }
+        return;
       }
+      if (!isDraftMeaningful(d, spec)) {
+        // Brouillon vide ou sans données utilisateur : nettoyer localStorage
+        console.log("[DRAFT] Brouillon vide, suppression de la clé");
+        try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignoré */ }
+        return;
+      }
+      setSavedDraft(d);
+      hasPendingDraft.current = true;
+      console.log("[DRAFT] setSavedDraft appelé avec :", d, "et form NON restauré (attente clic Reprendre)");
     } catch {
       /* ignoré */
     }
   }, [DRAFT_KEY]);
 
   useEffect(() => {
-    // Ne pas sauvegarder l'état initial vierge
-    const empty = emptyState(spec);
-    const isEmpty = Object.entries(form).every(([k, v]) => {
-      if (["options", "files"].includes(k)) return true;
-      const ev = empty[k];
-      if (ev === undefined) return true;
-      if (Array.isArray(ev)) return JSON.stringify(ev) === JSON.stringify(v);
-      if (typeof ev === "object" && ev !== null) return JSON.stringify(ev) === JSON.stringify(v);
-      return ev === v;
-    });
-    if (isEmpty) return;
+    console.log("[DRAFT] useEffect sauvegarde : form =", form, "step =", step);
+    // Ne pas écraser un brouillon en attente de reprise (utilisateur n'a pas encore tranché)
+    if (hasPendingDraft.current) return;
+    // Sauter la sauvegarde immédiate après Reprendre/Recommencer : le brouillon
+    // vient d'être consommé/purgé, setForm/setStep ne doivent pas le re-sauvegarder.
+    if (skipNextSave.current) {
+      skipNextSave.current = false;
+      console.log("[DRAFT] Sauvegarde sautée : reprise/recommencement vient de résoudre le brouillon");
+      return;
+    }
+    // Ne sauvegarder que si l'utilisateur a réellement édité un champ.
+    // Évite les brouillons fantômes créés par l'auto-remplissage /me seul.
+    if (!hasUserEdited.current) {
+      console.log("[DRAFT] Sauvegarde ignorée : aucune édition utilisateur (hasUserEdited = false)");
+      return;
+    }
+    // Ne pas sauvegarder si le formulaire ne contient pas de saisies utilisateur réelles
+    if (!isDraftMeaningful(form, spec)) {
+      console.log("[DRAFT] Sauvegarde ignorée : formulaire vide, localStorage non modifié");
+      return;
+    }
     try {
       const draft: any = { ...form, step, savedAt: new Date().toISOString() };
       delete draft.files;
       delete draft.options;
       localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+      console.log("[DRAFT] sauvegardé dans localStorage :", draft);
     } catch {
       /* quota / navigation privée */
     }
   }, [form, step, DRAFT_KEY]);
 
   // ---------- Verrou du scroll pendant modale de reprise ----------
+
   useEffect(() => {
+    console.log("[DRAFT] useEffect scroll lock : savedDraft =", !!savedDraft, "draftResolved =", draftResolved);
     if (!spec.lockScroll) return;
-    document.body.style.overflow = !!savedDraft && !draftResolved ? "hidden" : "";
+    const shouldLock = !!savedDraft && !draftResolved;
+    // Ne toucher à overflow que quand on verrouille ; ne jamais écrire "" à la place
+    // de la valeur d'origine quand on ne verrouille pas.
+    if (!shouldLock) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     return () => {
-      document.body.style.overflow = "";
+      document.body.style.overflow = prevOverflow;
     };
   }, [savedDraft, draftResolved, spec.lockScroll]);
 
   const resumeDraft = () => {
+    console.log("[DRAFT] resumeDraft appelé : savedDraft =", savedDraft);
+    // Sauter la prochaine sauvegarde : setForm/setStep ci-dessous ne doivent pas
+    // re-sauvegarder le brouillon juste après sa suppression de localStorage.
+    skipNextSave.current = true;
     const d = savedDraft;
     if (d) {
-      setForm((prev: any) => ({ ...prev, ...d }));
-      if (d.step >= 1 && d.step <= TOTAL_STEPS) setStep(d.step);
+      // Fusionner le brouillon avec l'état vide pour garantir des champs propres
+      const merged: any = { ...emptyState(spec), ...d, options: [], files: {} };
+      setForm(merged);
+      const nextStep =
+        typeof d.step === "number" && d.step >= 1 && d.step <= TOTAL_STEPS ? d.step : 1;
+      setStep(nextStep);
     }
     setSavedDraft(null);
     setDraftResolved(true);
+    hasPendingDraft.current = false;
+    // Consommer le brouillon : il ne doit pas réapparaître après reprise
+    try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignoré */ }
+    console.log("[DRAFT] resumeDraft terminé : savedDraft mis à null, draftResolved = true, brouillon consommé");
   };
 
   const restartDraft = () => {
+    console.log("[DRAFT] restartDraft appelé");
+    // Sauter la prochaine sauvegarde : setForm/setStep ci-dessous ne doivent pas
+    // re-sauvegarder un état juste après la purge de localStorage.
+    skipNextSave.current = true;
     try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignoré */ }
     setSavedDraft(null);
     setDraftResolved(true);
-    hasUserEdited.current = false;
-    setForm({ ...emptyState(spec), options: [], files: {} });
-    setStep(1);
+    hasPendingDraft.current = false;
+
+    // Réinitialiser proprement : appliquer autoFillFromMe directement dans setForm
+    // pour éviter de lire un form périmé dans une boucle avec set().
+    const fresh: any = { ...emptyState(spec), options: [], files: {} };
     if (meRef.current) {
       spec.autoFillFromMe?.forEach((key) => {
         const src = meRef.current![meKeyFor(key)];
         if (!src) return;
-        if (!form[key]) set(key, src);
+        if (!fresh[key]) fresh[key] = src;
       });
     }
+    setForm(fresh);
+    setStep(1);
+    hasUserEdited.current = false;
+    console.log("[DRAFT] restartDraft terminé");
   };
 
   useEffect(() => {
@@ -534,7 +622,7 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
     });
 
     stepDef.files?.forEach((file) => {
-      if (file.required && !f.files?.[file.id]) {
+      if (file.required && !(f.files?.[file.id] instanceof File)) {
         errs.push(`Le fichier ${file.title} est requis`);
       }
     });
@@ -619,7 +707,9 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
     const files = form.files || {};
     for (const [fieldId, file] of Object.entries(files)) {
       if (!(file instanceof File)) {
-        uploaded[fieldId] = file as string;
+        if (typeof file === "string" && file) {
+          uploaded[fieldId] = file;
+        }
         continue;
       }
       const formData = new FormData();
@@ -629,7 +719,8 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
         if (res.ok && res.path) {
           uploaded[fieldId] = res.path;
         } else {
-          throw new Error(res.message || "Échec upload fichier");
+          const uploadResPreview = JSON.stringify(res).substring(0, 30);
+          throw new Error((res.message || "Échec upload fichier") + " | réponse backend (/upload): " + uploadResPreview);
         }
       } catch (err: any) {
         setErrors([err?.message || `Échec upload ${fieldId}`]);
@@ -643,15 +734,63 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const errs = validateFinal();
-    if (errs.length) { setErrors(errs); return; }
+    if (errs.length) {
+      console.log("[BLOCAGE 1] VALIDATION :", {
+        errsLength: errs.length,
+        errs: errs,
+        totalSteps: TOTAL_STEPS,
+        steps: spec.steps.map((s) => ({
+          id: s.id,
+          fields: s.fields?.map((f) => f.name),
+          files: s.files?.map((f) => f.id),
+          checkboxes: s.checkboxes?.map((c) => c.name),
+        })),
+        formFiles: form.files,
+        formCheckboxes: { chkCgv: form.chkCgv, chkCadre: form.chkCadre, chkExactitude: form.chkExactitude },
+      });
+      const bloc1Msg = "DEBUG BLOCAGE 1 — VALIDATION :\n" +
+        "errs.length: " + errs.length + "\n" +
+        "errs: " + errs.join(", ") + "\n" +
+        "TOTAL_STEPS: " + TOTAL_STEPS + "\n" +
+        "steps: " + JSON.stringify(spec.steps.map((s) => ({
+          id: s.id,
+          fields: s.fields?.map((f) => f.name),
+          files: s.files?.map((f) => f.id),
+          checkboxes: s.checkboxes?.map((c) => c.name),
+        }))) + "\n" +
+        "form.files: " + JSON.stringify(form.files) + "\n" +
+        "form.checkboxes: " + JSON.stringify({ chkCgv: form.chkCgv, chkCadre: form.chkCadre, chkExactitude: form.chkExactitude });
+      setDebugDialog({ title: "BLOCAGE 1 — VALIDATION", message: bloc1Msg });
+      setErrors(errs);
+      return;
+    }
     setErrors([]);
 
     if (form.noImmat) {
+      console.log("[BLOCAGE 2] NO IMMAT :", {
+        formNoImmat: form.noImmat,
+        specNoImmat: spec.noImmat,
+        formStatutStructure: form.statutStructure,
+      });
+      const bloc2Msg = "DEBUG BLOCAGE 2 — NO IMMAT :\n" +
+        "form.noImmat: " + form.noImmat + "\n" +
+        "spec.noImmat: " + spec.noImmat + "\n" +
+        "form.statutStructure: " + form.statutStructure;
+      setDebugDialog({ title: "BLOCAGE 2 — NO IMMAT", message: bloc2Msg });
       setSmartModal("open");
       return;
     }
 
     try {
+      console.log("[BLOCAGE 4] UPLOAD FICHIERS :", {
+        formFiles: form.files,
+        specFilesRequis: spec.steps.flatMap((s) => s.files?.map((f) => ({ id: f.id, required: f.required }))),
+      });
+      const uploadMsg = "DEBUG BLOCAGE 4 — UPLOAD FICHIERS :\n" +
+        "form.files: " + JSON.stringify(form.files) + "\n" +
+        "spec files requis: " + JSON.stringify(spec.steps.flatMap((s) => s.files?.map((f) => ({ id: f.id, required: f.required })))) + "\n" +
+        "upload en cours...";
+      setDebugDialog({ title: "BLOCAGE 4 — UPLOAD FICHIERS", message: uploadMsg });
       const uploadedFiles = await uploadAllFiles();
 
       const payload: any = { ...form };
@@ -665,15 +804,26 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
       const debugPayload = { ...payload };
       delete debugPayload.files;
       delete debugPayload.options;
-      alert("DEBUG ENVOI SOUSCRIPTION :\n" +
+      const envoiMsg = "DEBUG ENVOI SOUSCRIPTION :\n" +
         "prix: " + payload.prix + "\n" +
         "totalPrice: " + totalPrice + "\n" +
         "currentPack: " + (currentPack ? currentPack.label + " (" + currentPack.priceFCFA + ")" : "null") + "\n" +
         "form.pack: " + form.pack + "\n" +
         "form.periodicite: " + form.periodicite + "\n" +
-        "payload complet: " + JSON.stringify(debugPayload));
+        "payload complet: " + JSON.stringify(debugPayload);
+      setDebugDialog({ title: "DEBUG ENVOI SOUSCRIPTION", message: envoiMsg });
 
       if (verif.unverified) {
+        console.log("[BLOCAGE 3] EMAIL NON VERIFIE :", {
+          verifUnverified: verif.unverified,
+          verifStatus: verif.status,
+          verifGateOpen: verif.gateOpen,
+        });
+        const bloc3Msg = "DEBUG BLOCAGE 3 — EMAIL NON VERIFIE :\n" +
+          "verif.unverified: " + verif.unverified + "\n" +
+          "verif.status: " + verif.status + "\n" +
+          "verif.gateOpen: " + verif.gateOpen;
+        setDebugDialog({ title: "BLOCAGE 3 — EMAIL NON VERIFIE", message: bloc3Msg });
         verif.requestGate();
         return;
       }
@@ -686,22 +836,65 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
           localStorage.setItem('fedpawa_redirect_draft_id', String(draftId));
         }
         // Redirection vers le nouveau flux unifié (SouscriptionNouveauFlux)
+        console.log("[BLOCAGE 7] REDIRECTION :", {
+          resOk: res.ok,
+          draftIdResolved: (res.draft_id ?? res.id ?? res.draftId) || null,
+          redirectUrl: '/souscription/signature-paiement',
+          localStorageDraftId: localStorage.getItem('fedpawa_redirect_draft_id') || null,
+        });
+        const bloc7Msg = "DEBUG BLOCAGE 7 — REDIRECTION :\n" +
+          "res.ok: " + res.ok + "\n" +
+          "draftId: " + ((res.draft_id ?? res.id ?? res.draftId) || 'AUCUN') + "\n" +
+          "redirectUrl: /souscription/signature-paiement\n" +
+          "localStorage fedpawa_redirect_draft_id: " + (localStorage.getItem('fedpawa_redirect_draft_id') || 'rien');
+        setDebugDialog({ title: "BLOCAGE 7 — REDIRECTION", message: bloc7Msg });
         window.location.href = '/souscription/signature-paiement';
       } else {
+        console.log("[BLOCAGE 5] REPONSE API ERREUR :", {
+          specEndpoint: spec.endpoint,
+          resOk: res.ok,
+          resStatus: res.status,
+          resMessage: res.message,
+          resError: res.error,
+          payloadPrix: payload.prix,
+          payloadPack: payload.pack,
+          payloadPeriodicite: payload.periodicite,
+          payloadEmail: payload.email,
+          draftIdResolved: (res.draft_id ?? res.id ?? res.draftId) || null,
+          resRaw: res,
+        });
         // ALERTE DEBUG : réponse d'erreur de l'API
-        alert("DEBUG REPONSE API ERREUR :\n" +
-          "status: " + (res.status || 'inconnu') + "\n" +
-          "message: " + (res.message || 'aucun') + "\n" +
-          "error: " + (res.error || 'aucun') + "\n" +
-          "reponse brute: " + JSON.stringify(res));
+        const bloc5Msg = "DEBUG BLOCAGE 5 — REPONSE API ERREUR :\n" +
+          "spec.endpoint: " + spec.endpoint + "\n" +
+          "res.ok: " + res.ok + "\n" +
+          "res.status: " + (res.status || 'inconnu') + "\n" +
+          "res.message: " + (res.message || 'aucun') + "\n" +
+          "res.error: " + (res.error || 'aucun') + "\n" +
+          "payload.prix: " + payload.prix + "\n" +
+          "payload.pack: " + payload.pack + "\n" +
+          "payload.periodicite: " + payload.periodicite + "\n" +
+          "payload.email: " + payload.email + "\n" +
+          "draftId resolu: " + ((res.draft_id ?? res.id ?? res.draftId) || 'AUCUN') + "\n" +
+          "reponse brute: " + JSON.stringify(res) + "\n" +
+          "reponse backend (/souscription) premiers 30 car.: " + JSON.stringify(res).substring(0, 30);
+        setDebugDialog({ title: "BLOCAGE 5 — REPONSE API ERREUR", message: bloc5Msg });
         setErrors([res.message || "Erreur lors de la soumission"]);
       }
     } catch (err: any) {
+      console.log("[BLOCAGE 6] EXCEPTION :", {
+        errMessage: err?.message || 'aucun',
+        errStatus: err?.status || 'aucun',
+        isEmailNonVerifieError: isEmailNonVerifieError(err),
+        errDetail: JSON.stringify(err),
+      });
       // ALERTE DEBUG : exception réseau/API
-      alert("DEBUG EXCEPTION SOUSCRIPTION :\n" +
-        "message: " + (err?.message || 'aucun') + "\n" +
-        "status: " + (err?.status || 'aucun') + "\n" +
-        "detail: " + JSON.stringify(err));
+      const bloc6Msg = "DEBUG BLOCAGE 6 — EXCEPTION :\n" +
+        "err.message: " + (err?.message || 'aucun') + "\n" +
+        "err.status: " + (err?.status || 'aucun') + "\n" +
+        "isEmailNonVerifieError: " + isEmailNonVerifieError(err) + "\n" +
+        "detail: " + JSON.stringify(err) + "\n" +
+        "exception backend premiers 30 car.: " + JSON.stringify(err).substring(0, 30);
+      setDebugDialog({ title: "BLOCAGE 6 — EXCEPTION", message: bloc6Msg });
       if (isEmailNonVerifieError(err)) {
         verif.requestGate();
         return;
@@ -714,8 +907,16 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
     verif.status === "unverified" ||
     (verif.gateOpen && verif.status !== "anonymous" && verif.status !== "verified");
   const resumePending = !!savedDraft && !draftResolved;
+  console.log("[RENDER] showResumeModal calculé :", {
+    savedDraft: !!savedDraft,
+    draftResolved,
+    gateModalOpen,
+    smartModal,
+    resumePending: !!savedDraft && !draftResolved,
+    showResumeModal: (!!savedDraft && !draftResolved && smartModal === "closed"),
+  });
   const showResumeModal =
-    resumePending && !gateModalOpen && smartModal === "closed";
+    resumePending && smartModal === "closed";
 
   // ============================================================================
   // RENDU
@@ -758,7 +959,6 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
                   onClick={() => n < step && goToStep(n)}
                   style={{
                     cursor: n < step ? "pointer" : "default",
-                    flex: isActive ? 2 : 1, // L'étape active prend plus de place
                   }}
                 >
                   <div className="progress-dot">{n}</div>
@@ -1549,7 +1749,7 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
 
       {showResumeModal && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(8,12,24,0.55)", zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
-          <div role="dialog" aria-modal="true" aria-label="Reprise de brouillon" style={{ background: "var(--color-bg-main)", borderRadius: 14, maxWidth: 520, width: "100%", padding: 28, boxShadow: "0 20px 60px rgba(0,0,0,0.3)", border: "1px solid var(--color-border)" }}>
+          <div role="dialog" aria-modal="true" aria-label="Reprise de brouillon" style={{ background: "var(--color-bg-main)", borderRadius: 14, maxWidth: 520, width: "100%", padding: 28, boxShadow: "0 20px 60px rgba(0,0,0,0.3)", border: "5px solid #ff0000", overflow: "hidden", display: "flex", flexDirection: "column" }}>
             <h3 style={{ fontSize: "1.1rem", marginBottom: 8 }}>Reprise de votre progression</h3>
             <p style={{ fontSize: "0.88rem", color: "var(--color-text-muted)", lineHeight: 1.55, marginBottom: 18 }}>
               Vous avez une progression enregistrée. Voulez-vous la reprendre ou recommencer ?
@@ -1591,6 +1791,30 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
         </div>
       )}
 
+      {/* Debug dialog — replaces all alert() calls with COPY + CLOSE buttons */}
+      {debugDialog && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(8,12,24,0.7)", backdropFilter: "blur(2px)", zIndex: 10000, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+          <div style={{ background: "var(--color-bg-main)", borderRadius: 14, maxWidth: 700, width: "100%", maxHeight: "80vh", padding: 0, boxShadow: "0 20px 60px rgba(0,0,0,0.4)", border: "5px solid #ff0000", overflow: "hidden", display: "flex", flexDirection: "column" }}>
+            <div style={{ padding: 20, borderBottom: "1px solid var(--color-border)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <h3 style={{ margin: 0, fontSize: "1.1rem" }}>{debugDialog.title}</h3>
+              <button type="button" onClick={() => setDebugDialog(null)} style={{ background: "none", border: "none", cursor: "pointer", fontSize: "1.5rem", lineHeight: 1, padding: 0, color: "var(--color-text-muted)" }}>&times;</button>
+            </div>
+            <div style={{ padding: 20, overflowY: "auto", flex: 1 }}>
+              <pre style={{ margin: 0, fontSize: "0.8rem", lineHeight: 1.5, whiteSpace: "pre-wrap", wordBreak: "break-all", color: "var(--color-text)" }}>{debugDialog.message}</pre>
+            </div>
+            <div style={{ padding: "16px 20px", borderTop: "1px solid var(--color-border)", display: "flex", gap: 10, justifyContent: "flex-end" }}>
+              <button type="button" className="btn btn-outline" onClick={() => {
+                navigator.clipboard.writeText(debugDialog.message).then(() => setDebugDialog(null));
+              }}>
+                COPIER
+              </button>
+              <button type="button" className="btn btn-primary" onClick={() => setDebugDialog(null)}>
+                FERMER
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
     </>
   );
