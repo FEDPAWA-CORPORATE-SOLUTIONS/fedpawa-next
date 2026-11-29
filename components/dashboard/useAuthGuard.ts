@@ -77,9 +77,10 @@ export function useAuthGuard(
         if (!cancelled) apply(role);
       })
       .catch(() => {
-        // Dégradation gracieuse : API injoignable → page visible
-        // (autoriser l'accès plutôt que d'afficher une page blanche)
-        if (!cancelled) setResult({ status: "allowed", role: null });
+        // Dégradation gracieuse de l'affichage : la page se rend même
+        // pendant la vérification. Mais si l'API est injoignable, on ne
+        // peut pas vérifier le rôle → accès bloqué par sécurité.
+        if (!cancelled) setResult({ status: "denied", role: null });
       });
 
     return () => {
