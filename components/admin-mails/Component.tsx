@@ -9,7 +9,7 @@
 // ==========================================================
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Locale, getPageDictionary } from "@/lib/i18n";
 import { routesFor } from "@/lib/routes";
 import { sanitizeMailHtml } from "@/lib/sanitize-mail-html";
@@ -196,40 +196,6 @@ export default function AdminMails({ locale = "fr" }: AdminMailsProps) {
     }, 400);
     return () => clearTimeout(h);
   }, [recherche]);
-
-  // Fermeture des vues avec la touche Échap + navigation clavier dans la liste
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        if (view === "detail") fermerDetail();
-        else if (view === "nouveau") annulerNouveau();
-        else if (view === "repondre") annulerReponse();
-        else if (view === "transfert") annulerTransfert();
-      }
-      // Navigation clavier uniquement dans la liste de mails
-      if (view === "liste" && mailsDisplay.length > 0) {
-        if (e.key === "ArrowDown") {
-          e.preventDefault();
-          setKeyboardFocusedIndex((prev) =>
-            prev === null || prev >= mailsDisplay.length - 1 ? 0 : prev + 1,
-          );
-        } else if (e.key === "ArrowUp") {
-          e.preventDefault();
-          setKeyboardFocusedIndex((prev) =>
-            prev === null || prev <= 0 ? mailsDisplay.length - 1 : prev - 1,
-          );
-        } else if (e.key === "Enter" && keyboardFocusedIndex !== null) {
-          e.preventDefault();
-          ouvrir(mailsDisplay[keyboardFocusedIndex].id);
-        } else if (e.key === "Delete" && keyboardFocusedIndex !== null) {
-          e.preventDefault();
-          supprimerMail(mailsDisplay[keyboardFocusedIndex].id, mailsDisplay[keyboardFocusedIndex].sujet);
-        }
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [view, mailsDisplay, keyboardFocusedIndex, fermerDetail, annulerNouveau, annulerReponse, annulerTransfert, ouvrir, supprimerMail]);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -824,6 +790,42 @@ export default function AdminMails({ locale = "fr" }: AdminMailsProps) {
       console.error("Téléchargement impossible:", err);
     }
   };
+
+  // Fermeture des vues avec la touche Échap + navigation clavier dans la liste
+  // Déplacé après toutes les déclarations pour éviter la Zone Morte Temporelle (TDZ)
+  // sur mailsDisplay, fermerDetail, annulerNouveau, annulerReponse, annulerTransfert, ouvrir, supprimerMail.
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (view === "detail") fermerDetail();
+        else if (view === "nouveau") annulerNouveau();
+        else if (view === "repondre") annulerReponse();
+        else if (view === "transfert") annulerTransfert();
+      }
+      // Navigation clavier uniquement dans la liste de mails
+      if (view === "liste" && mailsDisplay.length > 0) {
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          setKeyboardFocusedIndex((prev) =>
+            prev === null || prev >= mailsDisplay.length - 1 ? 0 : prev + 1,
+          );
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          setKeyboardFocusedIndex((prev) =>
+            prev === null || prev <= 0 ? mailsDisplay.length - 1 : prev - 1,
+          );
+        } else if (e.key === "Enter" && keyboardFocusedIndex !== null) {
+          e.preventDefault();
+          ouvrir(mailsDisplay[keyboardFocusedIndex].id);
+        } else if (e.key === "Delete" && keyboardFocusedIndex !== null) {
+          e.preventDefault();
+          supprimerMail(mailsDisplay[keyboardFocusedIndex].id, mailsDisplay[keyboardFocusedIndex].sujet);
+        }
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [view, mailsDisplay, keyboardFocusedIndex, fermerDetail, annulerNouveau, annulerReponse, annulerTransfert, ouvrir, supprimerMail]);
 
   // ---------- Rendu ----------
   return (

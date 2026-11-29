@@ -4,7 +4,7 @@
 // comme lu. Protégé par le même garde admin que /admin/publications.
 
 import type { Metadata } from "next";
-import AdminMailsGuarded from "@/components/admin-mails/Guarded";
+import AdminMails from "@/components/admin-mails/Component";
 
 const title = "Boîte de réception Admin | FEDPAWA CORPORATE SOLUTIONS";
 const description =
@@ -24,5 +24,5 @@ export const metadata: Metadata = {
 };
 
 export default function AdminMailsPage() {
-  return <AdminMailsGuarded locale="fr" />;
+  return <AdminMails locale="fr" />;
 }
