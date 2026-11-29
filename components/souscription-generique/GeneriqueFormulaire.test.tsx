@@ -1,6 +1,6 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom";
-import GeneriqueFormulaire from "../components/souscription-generique/GeneriqueFormulaire";
+import GeneriqueFormulaire from "./GeneriqueFormulaire";
 
 const baseSpec: any = {
   serviceId: "test-service",

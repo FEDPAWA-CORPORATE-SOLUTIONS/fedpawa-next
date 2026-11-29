@@ -120,7 +120,9 @@ export function GlobalLoaderProvider({
   useEffect(() => {
     const handler = (loading: boolean) => setIsLoading(loading);
     subscribers.add(handler);
-    return () => subscribers.delete(handler);
+    return () => {
+      subscribers.delete(handler);
+    };
   }, []);
 
   const startLoading = useCallback((method?: string) => startGlobalLoading(method), []);

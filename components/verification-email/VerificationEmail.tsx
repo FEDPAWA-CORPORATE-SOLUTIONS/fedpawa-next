@@ -39,7 +39,7 @@ export default function VerificationEmail({ locale = "fr" }: { locale?: Locale }
   const token = params.get("token")?.trim() ?? "";
   const [state, setState] = useState<PageState>({ kind: "loading" });
   const started = useRef(false);
-  const { resend, resending, resendFeedback, clearResendFeedback, refresh, authenticated } =
+  const { resend, resending, feedback, clearFeedback, refresh, authenticated } =
     useEmailVerification();
 
   useEffect(() => {
@@ -82,18 +82,18 @@ export default function VerificationEmail({ locale = "fr" }: { locale?: Locale }
   }, [token]);
 
   const feedbackText =
-    resendFeedback == null
+    feedback == null
       ? null
-      : resendFeedback.type === "success"
+      : feedback.type === "success"
         ? t.resendOk
-        : resendFeedback.type === "info"
-          ? t.resendWait.replace("{s}", String(resendFeedback.retryAfter ?? "60"))
-          : resendFeedback.text === "needLogin"
+        : feedback.type === "info"
+          ? t.resendWait.replace("{s}", String(feedback.retryAfter ?? "60"))
+          : feedback.text === "needLogin"
             ? t.resendNeedLogin
             : t.resendKo;
 
   const handleResend = async () => {
-    clearResendFeedback();
+    clearFeedback();
     await resend();
   };
 
@@ -157,7 +157,7 @@ export default function VerificationEmail({ locale = "fr" }: { locale?: Locale }
           </div>
           <h1>{t.expiredTitle}</h1>
           <p>{t.expiredText}</p>
-          {feedbackText && <p className={"fp-verif-page-feedback fp-verif-" + resendFeedback?.type}>{feedbackText}</p>}
+          {feedbackText && <p className={"fp-verif-page-feedback fp-verif-" + feedback?.type}>{feedbackText}</p>}
           {renderResendBlock()}
         </>
       );
@@ -174,7 +174,7 @@ export default function VerificationEmail({ locale = "fr" }: { locale?: Locale }
           </div>
           <h1>{t.invalidTitle}</h1>
           <p>{t.invalidText}</p>
-          {feedbackText && <p className={"fp-verif-page-feedback fp-verif-" + resendFeedback?.type}>{feedbackText}</p>}
+          {feedbackText && <p className={"fp-verif-page-feedback fp-verif-" + feedback?.type}>{feedbackText}</p>}
           {renderResendBlock()}
         </>
       );
@@ -190,7 +190,7 @@ export default function VerificationEmail({ locale = "fr" }: { locale?: Locale }
           </div>
           <h1>{t.noTokenTitle}</h1>
           <p>{t.noTokenText}</p>
-          {feedbackText && <p className={"fp-verif-page-feedback fp-verif-" + resendFeedback?.type}>{feedbackText}</p>}
+          {feedbackText && <p className={"fp-verif-page-feedback fp-verif-" + feedback?.type}>{feedbackText}</p>}
           {renderResendBlock()}
         </>
       );

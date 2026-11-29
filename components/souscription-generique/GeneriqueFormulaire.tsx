@@ -657,7 +657,7 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
   }
 
   function isRCCNiuConditional(field: FieldSpec, form: Record<string, any>): boolean {
-    return (field.name === "rccm" || field.name === "niu") && spec.rccmNiuConditional;
+    return (field.name === "rccm" || field.name === "niu") && !!spec.rccmNiuConditional;
   }
 
   function validateFinal(): string[] {
