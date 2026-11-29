@@ -52,7 +52,7 @@ export function RichTextEditor({ value, onChange, className }: RichTextEditorPro
   };
 
   return (
-    <div className={`rich-text-editor ${className || ""}`} style={{ minHeight: 200, border: "1px solid var(--color-border)", borderRadius: 6, padding: 12, outline: "none" }}>
+    <div className={`rich-text-editor ${className || ""}`} style={{ minHeight: 200, flex: 1, height: "100%", border: "1px solid var(--color-border)", borderRadius: 6, padding: 12, outline: "none", display: "flex", flexDirection: "column" }}>
       <div style={{ display: "flex", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
         <button type="button" className="btn btn-sm btn-outline" onClick={() => handleFormat("bold")} title="Gras">
           <b>B</b>
@@ -75,6 +75,7 @@ export function RichTextEditor({ value, onChange, className }: RichTextEditorPro
       </div>
       <div
         id="rich-text-editor"
+        dir="ltr"
         contentEditable={true}
         onInput={(e) => {
           onChange((e.target as HTMLElement).innerHTML);
@@ -82,7 +83,8 @@ export function RichTextEditor({ value, onChange, className }: RichTextEditorPro
         onPaste={handlePaste}
         dangerouslySetInnerHTML={{ __html: value }}
         style={{
-          minHeight: 180,
+          flex: 1,
+          minHeight: 0,
           fontFamily: "inherit",
           fontSize: "0.95rem",
           lineHeight: "1.6",

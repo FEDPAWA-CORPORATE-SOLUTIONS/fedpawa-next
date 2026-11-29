@@ -3967,6 +3967,8 @@ html[data-mode="dark"] .global-loader-message {
 .mail-compose-body-field {
   display: flex;
   flex-direction: column;
+  flex: 1;
+  min-height: 0;
 }
 
 .mail-compose-textarea {
