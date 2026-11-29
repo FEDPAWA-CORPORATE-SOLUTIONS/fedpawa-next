@@ -733,8 +733,8 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
         if (res.ok && res.path) {
           uploaded[fieldId] = res.path;
         } else {
-          const uploadResPreview = JSON.stringify(res).substring(0, 30);
-          throw new Error((res.message || "Échec upload fichier") + " | réponse backend (/upload): " + uploadResPreview);
+          const uploadResFull = JSON.stringify(res);
+          throw new Error((res.message || "Échec upload fichier") + " | réponse backend (/upload) COMPLÈTE: " + uploadResFull);
         }
       } catch (err: any) {
         setErrors([err?.message || `Échec upload ${fieldId}`]);
@@ -908,7 +908,7 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
           "payload.email: " + payload.email + "\n" +
           "draftId resolu: " + ((res.draft_id ?? res.id ?? res.draftId) || 'AUCUN') + "\n" +
           "reponse brute: " + JSON.stringify(res) + "\n" +
-          "reponse backend (/souscription) premiers 30 car.: " + JSON.stringify(res).substring(0, 30);
+          "reponse backend (/souscription) COMPLÈTE (sans troncature): " + JSON.stringify(res);
         setDebugDialog({ title: "BLOCAGE 5 — REPONSE API ERREUR", message: bloc5Msg });
         setErrors([res.message || "Erreur lors de la soumission"]);
       }
@@ -925,7 +925,7 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
         "err.status: " + (err?.status || 'aucun') + "\n" +
         "isEmailNonVerifieError: " + isEmailNonVerifieError(err) + "\n" +
         "detail: " + JSON.stringify(err) + "\n" +
-        "exception backend premiers 30 car.: " + JSON.stringify(err).substring(0, 30);
+        "exception backend COMPLÈTE (sans troncature): " + JSON.stringify(err);
       setDebugDialog({ title: "BLOCAGE 6 — EXCEPTION", message: bloc6Msg });
       if (isEmailNonVerifieError(err)) {
         verif.requestGate();

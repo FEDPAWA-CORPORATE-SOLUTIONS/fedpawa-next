@@ -190,7 +190,7 @@ if (!(file instanceof File)) {
 - Un bouton **COPIER** qui copie le message dans le presse-papiers (`navigator.clipboard.writeText`) puis ferme le modal.
 - Un bouton **FERMER** qui ferme simplement le modal.
 
-**Inclusion des réponses backend :** chaque message de debug relatif à un appel API (`/upload`, `/souscription`) doit inclure les 30 premiers caractères de la réponse brute du backend : `JSON.stringify(res).substring(0, 30)`.
+**Inclusion des réponses backend :** chaque message de debug relatif à un appel API (`/upload`, `/souscription`) doit inclure la réponse brute **complète** du backend, sans aucune troncature : `JSON.stringify(res)` (plus de `substring(0, 30)`).
 
 ---
 
