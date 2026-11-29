@@ -16,7 +16,7 @@
 // ==========================================================
 
 import { ApiError } from "@/lib/api";
-import { apiAuthGet, apiAuthPost } from "@/lib/auth";
+import { apiAuthGet, apiAuthPost, apiAuthDelete, apiAuthPut } from "@/lib/auth";
 
 // ---------- Types (contrat §2, table mails_recus) ----------
 
@@ -39,6 +39,10 @@ export interface MailSummary {
   statut?: 'en_attente' | 'envoye' | 'echec';
   categorie?: string | null;
   categorie_couleur?: string | null;
+  /** Nombre de pièces jointes (optionnel, rempli par les conversions IMAP/envoyés). */
+  nb_pieces_jointes?: number | null;
+  /** Corps texte (optionnel, rempli par les conversions IMAP/envoyés). */
+  corps_texte?: string | null;
 }
 
 export interface MailDetail extends MailSummary {
@@ -83,6 +87,10 @@ export interface MailEnvoye {
   erreur?: string | null;
   envoye_le?: string | null;
   cree_le?: string | null;
+  /** Pièces jointes (optionnel). */
+  pieces_jointes?: MailAttachment[];
+  /** Corps texte (optionnel). */
+  corps_texte?: string | null;
 }
 
 export interface MailsEnvoyesPage {
@@ -121,6 +129,8 @@ export interface UserCategory {
   nom: string;
   couleur: string;
   est_systeme: boolean;
+  /** Nombre de messages non lus dans cette catégorie (optionnel, rempli côté client). */
+  non_lus_count?: number;
 }
 
 // ---------- Repli démo uniquement sur 404 / réseau (0) ----------
@@ -218,7 +228,7 @@ export function adminUpdateMailCategorie(
   id: number,
   categorieId: number | null,
 ): Promise<{ id: number; categorie_id: number | null; categorie: string | null; categorie_couleur: string | null }> {
-  return apiAuthPut(`/api/v1/admin/mails/${id}/categorie`, { categorie_id: categorieId });
+  return apiAuthPut<{ id: number; categorie_id: number | null; categorie: string | null; categorie_couleur: string | null }>(`/api/v1/admin/mails/${id}/categorie`, { categorie_id: categorieId });
 }
 
 // ---------- Envoi de nouveaux mails (admin sortant) ----------
@@ -227,7 +237,7 @@ export function adminUpdateMailCategorie(
 export function adminSendMail(
   payload: AdminSendMailPayload,
 ): Promise<{ message: string; mail: { id: number; destinataire: string; sujet: string; statut: string; envoye_le?: string } }> {
-  return apiAuthPost(`/api/v1/admin/mails`, payload);
+  return apiAuthPost<{ message: string; mail: { id: number; destinataire: string; sujet: string; statut: string; envoye_le?: string } }>(`/api/v1/admin/mails`, payload);
 }
 
 /** POST /admin/mails/{id}/replier — répondre à un mail reçu. */
@@ -235,7 +245,7 @@ export function adminReplyMail(
   id: number,
   payload: AdminReplyMailPayload,
 ): Promise<{ message: string; mail: { id: number; destinataire: string; sujet: string; statut: string; envoye_le?: string } }> {
-  return apiAuthPost(`/api/v1/admin/mails/${id}/replier`, payload);
+  return apiAuthPost<{ message: string; mail: { id: number; destinataire: string; sujet: string; statut: string; envoye_le?: string } }>(`/api/v1/admin/mails/${id}/replier`, payload);
 }
 
 /** GET /admin/mails/envoyes — liste des mails envoyés (admin). */
@@ -474,7 +484,7 @@ export function adminCreateUserCategory(payload: {
 
 /** DELETE /admin/mail-categories/{id} — supprimer une catégorie. Repli démo si 404. */
 export function adminDeleteUserCategory(id: number): Promise<{ message: string }> {
-  return apiAuthDelete(`/api/v1/admin/mail-categories/${id}`).catch((e) => {
+  return apiAuthDelete<{ message: string }>(`/api/v1/admin/mail-categories/${id}`).catch((e) => {
     if (isNotDeployed(e)) {
       return Promise.resolve({ message: 'Catégorie supprimée (démo)' });
     }

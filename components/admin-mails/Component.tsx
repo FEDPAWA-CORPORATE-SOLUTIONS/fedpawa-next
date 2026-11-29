@@ -38,6 +38,7 @@ import {
   adminMarquerToutLu,
   adminSendMail,
   adminReplyMail,
+  adminDeleteMail,
   adminFetchUserCategories,
   adminCreateUserCategory,
   adminDeleteUserCategory,
@@ -58,7 +59,7 @@ export interface AdminMailsProps {
   locale?: Locale;
 }
 
-type Folder = "inbox" | "favoris" | "envoyes" | "brouillons" | "corbeille";
+type Folder = "inbox" | "favoris" | "envoyes" | "brouillons" | "corbeille" | "transfert";
 
 function fmtDate(iso: string | null | undefined, locale: Locale): string {
   if (!iso) return "—";
@@ -82,7 +83,7 @@ export default function AdminMails({ locale = "fr" }: AdminMailsProps) {
   const routes = routesFor(locale);
 
   // ---------- États de navigation ----------
-  const [view, setView] = useState<"liste" | "detail" | "nouveau" | "repondre">("liste");
+  const [view, setView] = useState<"liste" | "detail" | "nouveau" | "repondre" | "transfert">("liste");
   const [folder, setFolder] = useState<Folder>("inbox");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
@@ -640,9 +641,9 @@ export default function AdminMails({ locale = "fr" }: AdminMailsProps) {
   };
 
   // ---------- Actions sélection multiple ----------
-  const toggleSelect = (id: number, e?: React.MouseEvent) => {
-    // Shift+clic pour sélection par plage
-    if (e && e.shiftKey && rangeStartId !== null) {
+  const toggleSelect = (id: number, e?: React.MouseEvent | React.ChangeEvent<HTMLInputElement>) => {
+    // Shift+clic pour sélection par plage (uniquement sur clic souris)
+    if (e instanceof MouseEvent && e.shiftKey && rangeStartId !== null) {
       const ids = mailsDisplay.map((m) => m.id);
       const startIdx = ids.indexOf(rangeStartId);
       const endIdx = ids.indexOf(id);
@@ -697,7 +698,7 @@ export default function AdminMails({ locale = "fr" }: AdminMailsProps) {
                 default:
                   return m;
               }
-            }).filter(Boolean),
+            }).filter(Boolean) as MailSummary[],
           }
         : r,
     );
@@ -952,7 +953,7 @@ export default function AdminMails({ locale = "fr" }: AdminMailsProps) {
                 }}
               >
                 {categorie.nom}
-                {categorie.non_lus_count > 0 && (
+                {(categorie.non_lus_count ?? 0) > 0 && (
                   <span className="mail-badge">{categorie.non_lus_count}</span>
                 )}
                 {isDefault && <span className="mail-badge-default"><FiStar size={14} fill="#f59e0b" /></span>}
@@ -1299,7 +1300,7 @@ export default function AdminMails({ locale = "fr" }: AdminMailsProps) {
                       )}
                       <td className="mail-td-preview">
                         {previewExpandedId === m.id ? (
-                          <>{m.corps_texte || ""}</>
+                          <>{m.corps_texte ?? ""}</>
                         ) : m.corps_texte ? (
                           <>
                             {m.corps_texte.slice(0, 60)}
@@ -1425,15 +1426,15 @@ export default function AdminMails({ locale = "fr" }: AdminMailsProps) {
                     {detail.pieces_jointes.map((pj, i) => (
                       <li key={`${pj.nom}-${i}`}>
                         {pj.nom} ({pj.type || "—"}, {fmtTaille(pj.taille)})
-                        {pj.url && (
+                        {pj.url ? (
                           <button
                             type="button"
                             className="btn btn-outline mail-btn-sm"
-                            onClick={() => downloadMailAttachment(pj.url, pj.nom)}
+                            onClick={() => downloadMailAttachment(String(pj.url), pj.nom)}
                           >
                             Télécharger
                           </button>
-                        )}
+                        ) : null}
                       </li>
                     ))}
                   </ul>
