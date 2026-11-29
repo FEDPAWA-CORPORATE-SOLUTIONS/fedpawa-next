@@ -17,7 +17,7 @@ export default function AdminMailsGuarded({
 }) {
   const guard = useAuthGuard("admin", locale);
 
-  if (guard.status === "checking" || guard.status === "denied") {
+  if (guard.status === "denied") {
     return null;
   }
 
