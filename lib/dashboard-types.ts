@@ -241,4 +241,5 @@ export interface AdminOverview {
     abonnements?: number;
     kyc_en_cours?: number;
   };
+  throttled?: ApiThrottle[];
 }

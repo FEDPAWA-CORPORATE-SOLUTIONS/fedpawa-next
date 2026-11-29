@@ -9,6 +9,7 @@
 //    et bouton Enregistrer pour email groupé
 // ============================================================
 
+import type React from 'react';
 import { useCallback, useEffect, useState } from "react";
 import {
   apiAuthGet,
@@ -96,7 +97,7 @@ export default function TabKyc({
       );
       setDetails(res);
     } catch (err: any) {
-      toast(err?.message || getFriendlyErrorMessage(err, "kyc") || "Impossible de charger les documents.", "error");
+      toast(err?.message || getFriendlyErrorMessage(err, "dashboard-admin") || "Impossible de charger les documents.", "error");
     } finally {
       setDocLoading(false);
     }
@@ -424,7 +425,7 @@ export default function TabKyc({
                     type="button"
                     className="btn btn-success"
                     style={{ flex: 1, padding: "8px 12px", fontSize: "0.85rem" }}
-                    onClick={() => decideDocument(doc.type, "approuvé", "")}
+                    onClick={() => decideDocument(doc.type as 'piece_identite' | 'justificatif_domicile', "approuvé", "")}
                     disabled={deciding[`${selectedClient.client_id}-${doc.type}`] || doc.statut === "approuvé"}
                   >
                     <span>{ICON("check")}</span> Valider
@@ -479,7 +480,7 @@ export default function TabKyc({
                     <button
                       type="button"
                       className="btn btn-danger"
-                      onClick={() => decideDocument(doc.type, "rejeté", rejectMotif.trim())}
+                      onClick={() => decideDocument(doc.type as 'piece_identite' | 'justificatif_domicile', "rejeté", rejectMotif.trim())}
                       disabled={docLoading || !rejectMotif.trim()}
                     >
                       Confirmer le rejet
@@ -519,8 +520,8 @@ export default function TabKyc({
 // Helpers partagés (chargement, erreur) — définis dans Component.tsx
 // ============================================================
 
-declare function LoadingLine(): JSX.Element;
-declare function ErrorLine({ message }: { message: string }): JSX.Element;
+declare function LoadingLine(): React.ReactElement;
+declare function ErrorLine({ message }: { message: string }): React.ReactElement;
 declare function useAdminData(): {
   lists: any;
   loading: boolean;

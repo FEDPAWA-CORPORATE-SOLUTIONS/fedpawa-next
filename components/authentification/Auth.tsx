@@ -143,9 +143,10 @@ export default function Auth({ locale = "fr" }: AuthProps) {
         // NEW: Handle backend errors with specific messages
         setServerError(getFriendlyErrorMessage(err, "auth"));
         // Try to parse field-specific errors from the response body
-        if (err.body) {
-          if (err.body.email) setFieldErrors((f) => ({ ...f, email: err.body.email }));
-          if (err.body.password) setFieldErrors((f) => ({ ...f, password: err.body.password }));
+        if (err.body && typeof err.body === 'object') {
+          const body = err.body as { email?: string | string[]; password?: string | string[] };
+          if (body.email) setFieldErrors((f) => ({ ...f, email: String(body.email) }));
+          if (body.password) setFieldErrors((f) => ({ ...f, password: String(body.password) }));
         }
       } else {
         setServerError(t.toastServerKo);

@@ -97,6 +97,10 @@ function EmptyRow({ cols, msg }: { cols: number; msg: string }) {
   );
 }
 
+interface AdminDashboardProps {
+  documentViewerPath?: string;
+}
+
 export default function AdminDashboard({
   documentViewerPath = "/admin-document",
 }: AdminDashboardProps) {
@@ -1544,7 +1548,7 @@ function TabMessages() {
                 <thead><tr><th>Identifiant</th><th>Type</th><th>Tentatives</th><th>Verrouillé jusqu'à</th><th>IP</th><th>Action</th></tr></thead>
                 <tbody>
                   {throttled.map((t) => (
-                    <tr key={t.identifier + t.user_type}>
+                    <tr key={`${t.identifier ?? ''}${t.user_type ?? ''}`}>
                       <td>{t.identifier ?? "—"}</td>
                       <td>{t.user_type ?? "—"}</td>
                       <td>{t.attempts ?? 0}</td>

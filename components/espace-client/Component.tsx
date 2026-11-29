@@ -996,7 +996,9 @@ function TabDocuments() {
             className="btn btn-primary"
             onClick={() => {
               const files = fileInputRef.current?.files;
-              if (files && files.length) submitKyc(files);
+              if (files && files.length) {
+                void submitKyc();
+              }
               else fileInputRef.current?.click();
             }}
           >
