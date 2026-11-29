@@ -378,6 +378,9 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
   const stepLabels = spec.steps.map((s) => s.title);
 
   const hasUserEdited = useRef(false);
+  // Réponses brutes du backend /api/v1/souscription/upload, alimentées par
+  // uploadAllFiles et affichées dans le dialog APRÈS le retour de la requête.
+  const uploadRawResponses = useRef<Record<string, any>>({});
   const set = (key: string, value: any) => {
     hasUserEdited.current = true;
     setForm((f) => ({ ...f, [key]: value }));
@@ -713,6 +716,7 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
   // ---------- Upload fichiers ----------
   const uploadAllFiles = async (): Promise<Record<string, string>> => {
     const uploaded: Record<string, string> = {};
+    uploadRawResponses.current = {};
     const files = form.files || {};
     for (const [fieldId, file] of Object.entries(files)) {
       if (!(file instanceof File)) {
@@ -725,6 +729,7 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
       formData.append("file", file);
       try {
         const res = await apiAuthPostForm<any>("/api/v1/souscription/upload", formData);
+        uploadRawResponses.current[fieldId] = res;
         if (res.ok && res.path) {
           uploaded[fieldId] = res.path;
         } else {
@@ -799,8 +804,20 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
         "form.files: " + JSON.stringify(form.files) + "\n" +
         "spec files requis: " + JSON.stringify(spec.steps.flatMap((s) => s.files?.map((f) => ({ id: f.id, required: f.required })))) + "\n" +
         "upload en cours...";
-      setDebugDialog({ title: "BLOCAGE 4 — UPLOAD FICHIERS", message: uploadMsg });
+      // PAS de dialog ici : la requête /upload est en pending. On loggue seulement
+      // dans la console ; le dialog s'ouvrira quand la réponse sera revenue.
+      console.log(uploadMsg);
+      const hasFileUploads = Object.values(form.files || {}).some((f) => f instanceof File);
       const uploadedFiles = await uploadAllFiles();
+      // Retour de /upload reçu : on affiche maintenant les réponses brutes.
+      if (hasFileUploads) {
+        setDebugDialog({
+          title: "UPLOAD — RÉPONSE BACKEND (/upload)",
+          message: "DEBUG UPLOAD — réponses brutes de /api/v1/souscription/upload (retour reçu) :\n" +
+            "fichiers uploadés (chemins): " + JSON.stringify(uploadedFiles) + "\n" +
+            "reponses brutes: " + JSON.stringify(uploadRawResponses.current),
+        });
+      }
 
       const payload: any = { ...form };
       if (currentPack) payload.planLabel = currentPack.label;
@@ -820,7 +837,12 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
         "form.pack: " + form.pack + "\n" +
         "form.periodicite: " + form.periodicite + "\n" +
         "payload complet: " + JSON.stringify(debugPayload);
-      setDebugDialog({ title: "DEBUG ENVOI SOUSCRIPTION", message: envoiMsg });
+      // PAS de dialog ici : la requête /souscription est en pending. Le payload part
+      // en console ; le dialog s'ouvrira sur la réponse reçue (BLOCAGE 5/7).
+      console.log(envoiMsg);
+      // Fermer tout dialog ouvert (ex: réponses /upload) pendant l'envoi : rien
+      // ne doit s'afficher tant que la requête /souscription est en pending.
+      setDebugDialog(null);
 
       if (verif.unverified) {
         console.log("[BLOCAGE 3] EMAIL NON VERIFIE :", {
@@ -855,7 +877,8 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
           "res.ok: " + res.ok + "\n" +
           "draftId: " + ((res.draft_id ?? res.id ?? res.draftId) || 'AUCUN') + "\n" +
           "redirectUrl: /souscription/signature-paiement\n" +
-          "localStorage fedpawa_redirect_draft_id: " + (localStorage.getItem('fedpawa_redirect_draft_id') || 'rien');
+          "localStorage fedpawa_redirect_draft_id: " + (localStorage.getItem('fedpawa_redirect_draft_id') || 'rien') + "\n" +
+          "reponse brute (/souscription): " + JSON.stringify(res);
         setDebugDialog({ title: "BLOCAGE 7 — REDIRECTION", message: bloc7Msg });
         window.location.href = '/souscription/signature-paiement';
       } else {
@@ -1756,7 +1779,7 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
 
       {showResumeModal && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(8,12,24,0.55)", zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
-          <div role="dialog" aria-modal="true" aria-label="Reprise de brouillon" style={{ background: "var(--color-bg-main)", borderRadius: 14, maxWidth: 520, width: "100%", padding: 28, boxShadow: "0 20px 60px rgba(0,0,0,0.3)", border: "5px solid #ff0000", overflow: "hidden", display: "flex", flexDirection: "column" }}>
+          <div role="dialog" aria-modal="true" aria-label="Reprise de brouillon" style={{ background: "var(--color-bg-main)", borderRadius: 14, maxWidth: 520, width: "100%", padding: 28, boxShadow: "0 20px 60px rgba(0,0,0,0.3)", border: "1px solid var(--color-border)", overflow: "hidden", display: "flex", flexDirection: "column" }}>
             <h3 style={{ fontSize: "1.1rem", marginBottom: 8 }}>Reprise de votre progression</h3>
             <p style={{ fontSize: "0.88rem", color: "var(--color-text-muted)", lineHeight: 1.55, marginBottom: 18 }}>
               Vous avez une progression enregistrée. Voulez-vous la reprendre ou recommencer ?
@@ -1801,7 +1824,7 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
       {/* Debug dialog — replaces all alert() calls with COPY + CLOSE buttons */}
       {debugDialog && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(8,12,24,0.7)", backdropFilter: "blur(2px)", zIndex: 10000, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
-          <div style={{ background: "var(--color-bg-main)", borderRadius: 14, maxWidth: 700, width: "100%", maxHeight: "80vh", padding: 0, boxShadow: "0 20px 60px rgba(0,0,0,0.4)", border: "5px solid #ff0000", overflow: "hidden", display: "flex", flexDirection: "column" }}>
+          <div style={{ background: "var(--color-bg-main)", borderRadius: 14, maxWidth: 700, width: "100%", maxHeight: "80vh", padding: 0, boxShadow: "0 20px 60px rgba(0,0,0,0.4)", border: "1px solid var(--color-border)", overflow: "hidden", display: "flex", flexDirection: "column" }}>
             <div style={{ padding: 20, borderBottom: "1px solid var(--color-border)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
               <h3 style={{ margin: 0, fontSize: "1.1rem" }}>{debugDialog.title}</h3>
               <button type="button" onClick={() => setDebugDialog(null)} style={{ background: "none", border: "none", cursor: "pointer", fontSize: "1.5rem", lineHeight: 1, padding: 0, color: "var(--color-text-muted)" }}>&times;</button>
