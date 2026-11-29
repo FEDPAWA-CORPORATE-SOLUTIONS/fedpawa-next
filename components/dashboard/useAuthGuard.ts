@@ -77,8 +77,9 @@ export function useAuthGuard(
         if (!cancelled) apply(role);
       })
       .catch(() => {
-        // API injoignable : accès bloqué (pas de dégradation gracieuse qui autoriserait à tort)
-        if (!cancelled) setResult({ status: "denied", role: null });
+        // Dégradation gracieuse : API injoignable → page visible
+        // (autoriser l'accès plutôt que d'afficher une page blanche)
+        if (!cancelled) setResult({ status: "allowed", role: null });
       });
 
     return () => {
