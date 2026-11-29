@@ -101,6 +101,7 @@ export default function AdminMails({ locale = "fr" }: AdminMailsProps) {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
 
   // ---------- États IMAP (vrais mails reçus) ----------
   const [imapMails, setImapMails] = useState<ImapMessage[]>([]);
