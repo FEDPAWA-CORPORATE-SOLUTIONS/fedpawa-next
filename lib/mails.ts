@@ -139,7 +139,7 @@ export interface AdminMailsQuery {
   par_page?: number;
 }
 
-/** GET /admin/mails?lu=&recherche=&page=&par_page= — repli démo si 404. */
+/** GET /admin/mails?lu=&recherche=&page=&par_page= — liste paginée + filtres. */
 export function adminFetchMails(
   q: AdminMailsQuery = {},
 ): Promise<MailsPage<MailSummary>> {
@@ -150,18 +150,12 @@ export function adminFetchMails(
   params.set("par_page", String(q.par_page ?? MAILS_PAR_PAGE));
   return apiAuthGet<MailsPage<MailSummary>>(
     `/api/v1/admin/mails?${params.toString()}`,
-  ).catch((e) => {
-    if (isNotDeployed(e)) return demoMailsPage(q);
-    throw e;
-  });
+  );
 }
 
-/** GET /admin/mails/count → {total, non_lus} (badge). Repli démo si 404. */
+/** GET /admin/mails/count → {total, non_lus} (badge). */
 export function adminFetchMailsCount(): Promise<MailsCount> {
-  return apiAuthGet<MailsCount>("/api/v1/admin/mails/count").catch((e) => {
-    if (isNotDeployed(e)) return demoCount();
-    throw e;
-  });
+  return apiAuthGet<MailsCount>("/api/v1/admin/mails/count");
 }
 
 /** GET /admin/imap/messages/{account} — vrais mails reçus depuis IMAP. */
@@ -201,26 +195,17 @@ export function adminFetchMail(id: number): Promise<MailDetail> {
     // L'API enveloppe le détail dans {"mail": {...}} ; on normalise.
     if (r && typeof r === "object" && "mail" in r) return r.mail;
     return r as MailDetail;
-  }).catch((e) => {
-    if (isNotDeployed(e)) return demoDetail(id);
-    throw e;
   });
 }
 
 /** POST /admin/mails/{id}/lu — idempotent. */
-export function adminMarquerMailLu(id: number): Promise<{ lu: boolean; demo?: boolean }> {
-  return apiAuthPost<{ lu: boolean }>(`/api/v1/admin/mails/${id}/lu`).catch((e) => {
-    if (isNotDeployed(e)) return { lu: true, demo: true };
-    throw e;
-  });
+export function adminMarquerMailLu(id: number): Promise<{ lu: boolean }> {
+  return apiAuthPost<{ lu: boolean }>(`/api/v1/admin/mails/${id}/lu`);
 }
 
 /** POST /admin/mails/tout-lu. */
-export function adminMarquerToutLu(): Promise<{ lu: boolean; demo?: boolean }> {
-  return apiAuthPost<{ lu: boolean }>(`/api/v1/admin/mails/tout-lu`).catch((e) => {
-    if (isNotDeployed(e)) return { lu: true, demo: true };
-    throw e;
-  });
+export function adminMarquerToutLu(): Promise<{ lu: boolean }> {
+  return apiAuthPost<{ lu: boolean }>(`/api/v1/admin/mails/tout-lu`);
 }
 
 /** DELETE /admin/mails/{id} — supprimer un mail reçu. */
@@ -238,51 +223,22 @@ export function adminUpdateMailCategorie(
 
 // ---------- Envoi de nouveaux mails (admin sortant) ----------
 
-/** POST /admin/mails — envoyer un nouveau mail (admin). Repli démo si 404. */
+/** POST /admin/mails — envoyer un nouveau mail (admin). */
 export function adminSendMail(
   payload: AdminSendMailPayload,
 ): Promise<{ message: string; mail: { id: number; destinataire: string; sujet: string; statut: string; envoye_le?: string } }> {
-  return apiAuthPost(`/api/v1/admin/mails`, payload).catch((e) => {
-    if (isNotDeployed(e)) {
-      // Repli démo : simule un envoi réussi
-      return {
-        message: 'E-mail envoyé (données de démonstration)',
-        mail: {
-          id: Date.now(),
-          destinataire: payload.destinataire,
-          sujet: payload.sujet,
-          statut: 'envoye',
-          envoye_le: new Date().toISOString(),
-        },
-      };
-    }
-    throw e;
-  });
+  return apiAuthPost(`/api/v1/admin/mails`, payload);
 }
 
-/** POST /admin/mails/{id}/replier — répondre à un mail reçu. Repli démo si 404. */
+/** POST /admin/mails/{id}/replier — répondre à un mail reçu. */
 export function adminReplyMail(
   id: number,
   payload: AdminReplyMailPayload,
 ): Promise<{ message: string; mail: { id: number; destinataire: string; sujet: string; statut: string; envoye_le?: string } }> {
-  return apiAuthPost(`/api/v1/admin/mails/${id}/replier`, payload).catch((e) => {
-    if (isNotDeployed(e)) {
-      return {
-        message: 'Réponse envoyée (données de démonstration)',
-        mail: {
-          id: Date.now(),
-          destinataire: '',
-          sujet: payload.sujet ?? '',
-          statut: 'envoye',
-          envoye_le: new Date().toISOString(),
-        },
-      };
-    }
-    throw e;
-  });
+  return apiAuthPost(`/api/v1/admin/mails/${id}/replier`, payload);
 }
 
-/** GET /admin/mails/envoyes — liste des mails envoyés (admin). Repli démo si 404. */
+/** GET /admin/mails/envoyes — liste des mails envoyés (admin). */
 export function adminFetchEnvoyes(
   q: {
     page?: number;
@@ -298,16 +254,7 @@ export function adminFetchEnvoyes(
   if (q.statut) params.set('statut', q.statut);
   return apiAuthGet<MailsEnvoyesPage>(
     `/api/v1/admin/mails/envoyes?${params.toString()}`,
-  ).catch((e) => {
-    if (isNotDeployed(e)) {
-      return {
-        data: [],
-        meta: { page: 1, par_page: q.par_page ?? 10, total: 0, derniere_page: 1 },
-        demo: true,
-      };
-    }
-    throw e;
-  });
+  );
 }
 
 // ==========================================================
