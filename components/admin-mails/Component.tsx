@@ -920,7 +920,7 @@ export default function AdminMails({ locale = "fr" }: AdminMailsProps) {
 
         {/* Onglets catégories (dynamiques depuis l'API) */}
         <div className="mail-tabs">
-          {categories.map((categorie) => {
+          {(categories ?? []).map((categorie) => {
             const isDefault = defaultCategoryId === categorie.id;
             const isDragging = draggingCategoryId === categorie.id;
             return (
