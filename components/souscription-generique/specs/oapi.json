@@ -24,12 +24,9 @@
     {
       "id": 2,
       "title": "Détails de l'actif",
-      "description": "Précisez la date de première utilisation et déposez le visuel.",
+      "description": "Précisez la date de première utilisation.",
       "fields": [
         { "name": "datePremiereUtilisation", "label": "Date de première utilisation", "type": "date", "placeholder": "", "required": true, "errorRequired": "La date de première utilisation est requise" }
-      ],
-      "files": [
-        { "id": "fichierLogo", "title": "Fichier du logo", "hint": "Déposez le visuel de votre marque ou logo", "accept": "image/*,application/pdf", "required": true }
       ]
     },
     {
@@ -72,8 +69,12 @@
     },
     {
       "id": 6,
-      "title": "Validation",
-      "description": "Confirmez votre demande et validez les conditions.",
+      "title": "Documents & Validation",
+      "description": "Téléchargez les documents requis et validez les conditions sur cette même étape finale.",
+      "files": [
+        { "id": "identite", "title": "Pièce d'identité (CNI ou Passeport)", "hint": "Téléchargez votre pièce d'identité", "accept": "image/*,application/pdf", "required": true },
+        { "id": "fichierLogo", "title": "Fichier du logo", "hint": "Déposez le visuel de votre marque ou logo", "accept": "image/*,application/pdf", "required": true }
+      ],
       "checkboxes": [
         { "name": "chkCgv", "label": "J'accepte les Conditions Générales de Vente", "required": true, "errorRequired": "Vous devez accepter les CGV" },
         { "name": "chkCadre", "label": "J'accepte le cadre contractuel", "required": true, "errorRequired": "Vous devez accepter le cadre contractuel" },

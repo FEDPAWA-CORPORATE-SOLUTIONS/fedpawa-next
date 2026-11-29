@@ -6,7 +6,7 @@
   "priceLabel": "Création d'entreprise — Constitution juridique",
   "contract": true,
   "hideStepper": false,
-  "totalSteps": 6,
+  "totalSteps": 5,
   "formTitle": "Création d'Entreprise — Souscription en Ligne",
   "formSubtitle": "Constituez votre société en toute simplicité avec FEDPAWA",
   "steps": [
@@ -58,50 +58,17 @@
     },
     {
       "id": 5,
-      "title": "Conformité & KYC",
-      "description": "Téléchargez les documents requis pour votre dossier KYC.",
+      "title": "Documents KYC & Validation",
+      "description": "Confirmez votre demande, validez les conditions et procédez au paiement.",
       "files": [
         { "id": "identite", "title": "Pièce d'identité (CNI ou Passeport)", "hint": "Téléchargez votre pièce d'identité", "accept": "image/*,application/pdf", "required": true },
         { "id": "statuts", "title": "Statuts de l'entreprise", "hint": "Téléchargez les statuts", "accept": "application/pdf", "required": true }
-      ]
-    },
-    {
-      "id": 6,
-      "title": "Validation & Paiement",
-      "description": "Confirmez votre demande, validez les conditions et procédez au paiement.",
+      ],
       "checkboxes": [
         { "name": "chkCgv", "label": "J'accepte les Conditions Générales de Vente", "required": true, "errorRequired": "Vous devez accepter les CGV" },
         { "name": "chkCadre", "label": "J'accepte le cadre contractuel", "required": true, "errorRequired": "Vous devez accepter le cadre contractuel" },
         { "name": "chkExactitude", "label": "Je certifie l'exactitude des informations", "required": true, "errorRequired": "Vous devez certifier l'exactitude des informations" }
-      ],
-      "invoice": {
-        "label": "Facture proforma",
-        "serviceLine": "Création d'entreprise — Constitution juridique",
-        "amountFCFA": 100000
-      },
-      "invoiceDetail": {
-        "label": "Facture proforma",
-        "serviceLine": "Création d'entreprise — Constitution juridique",
-        "amountFCFA": 100000,
-        "companyName": "FEDPAWA CORPORATE SOLUTIONS SARL",
-        "companyNiu": "M09261890362B",
-        "companyRccm": "CM-DLA-01-2026-B13-00767",
-        "companyAddress": "Douala - Logpom (Immeuble Pharmacie de Logpom), Cameroun",
-        "companyPhone": "+237 691 70 48 02",
-        "companyEmail": "contact@fedpawa.com",
-        "invoiceLabel": "Facture proforma",
-        "invoiceNumLabel": "N°",
-        "invoiceDateLabel": "Date",
-        "billedToLabel": "Facturé à",
-        "serviceLabel": "Prestation",
-        "periodLabel": "Période",
-        "designationLabel": "Désignation",
-        "amountLabel": "Montant",
-        "totalLabel": "Total",
-        "footer": "Total à payer :",
-        "footerEnd": " FCFA"
-      },
-      "payButton": "Payer {amount} FCFA (Mobile Money)"
+      ]
     }
   ],
   "localStorageKey": "souscription_creation_draft_v1",

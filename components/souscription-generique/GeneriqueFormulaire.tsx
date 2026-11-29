@@ -516,10 +516,18 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
     };
   }, [savedDraft, draftResolved, spec.lockScroll]);
 
+  // Sécurité : quand le dialog de debug s'affiche, son contenu (réponses brutes
+  // backend /upload et /souscription) est aussi écrit dans la console.
+  useEffect(() => {
+    if (debugDialog) {
+      console.log("[DEBUG-DIALOG] " + debugDialog.title + "\n" + debugDialog.message);
+    }
+  }, [debugDialog]);
+
   const resumeDraft = () => {
     console.log("[DRAFT] resumeDraft appelé : savedDraft =", savedDraft);
     // Sauter la prochaine sauvegarde : setForm/setStep ci-dessous ne doivent pas
-    // re-sauvegarder le brouillon juste après sa suppression de localStorage.
+    // réécrire le brouillon (déjà conservé) juste après la reprise.
     skipNextSave.current = true;
     const d = savedDraft;
     if (d) {
@@ -533,9 +541,10 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
     setSavedDraft(null);
     setDraftResolved(true);
     hasPendingDraft.current = false;
-    // Consommer le brouillon : il ne doit pas réapparaître après reprise
-    try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignoré */ }
-    console.log("[DRAFT] resumeDraft terminé : savedDraft mis à null, draftResolved = true, brouillon consommé");
+    // CONSERVER le brouillon coûte que coûte : on ne supprime PAS DRAFT_KEY ici.
+    // Il n'est purgé que sur soumission réussie (res.ok) ou via "Recommencer".
+    // Ainsi, si l'utilisateur recharge sans avoir modifié, le brouillon est toujours là.
+    console.log("[DRAFT] resumeDraft terminé : savedDraft mis à null, draftResolved = true, brouillon CONSERVÉ dans localStorage");
   };
 
   const restartDraft = () => {
@@ -1354,8 +1363,8 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
                         ) : null}
                       </div>
 
-                      {/* #Facture proforma + bouton payer — affichée à la dernière étape */}
-                      {step === TOTAL_STEPS && spec.invoiceDetail && (
+                      {/* Dernière étape : PAS de facture ni de bouton payer avec prix — CTA "Procéder à la Signature" à la place */}
+                      {step === TOTAL_STEPS && spec.invoiceDetail && (false as boolean) && (
                         <div
                           id="invoiceBox"
                           className="invoice-box"
@@ -1473,15 +1482,14 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
                           </p>
                         </div>
                       )}
-                      {step === TOTAL_STEPS && spec.payButton && (
+                      {step === TOTAL_STEPS && (
                         <div style={{ marginTop: 16 }}>
                           <button
                             type="button"
                             className="btn btn-primary btn-block"
                             onClick={handleSubmit}
                           >
-                            {spec.payButton?.label?.replace("{amount}", totalPrice.toLocaleString("fr-FR")) ||
-                             (spec.invoiceDetail || spec.invoice ? `Payer ${totalPrice.toLocaleString("fr-FR")} FCFA (Mobile Money)` : "Valider et souscrire")}
+                            Procéder à la Signature →
                           </button>
                         </div>
                       )}
@@ -1493,7 +1501,7 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
                       <section className="form-section">
                         <h2 className="form-section-title">
                           <span className="form-section-num">{TOTAL_STEPS}</span>
-                          {spec.steps.find((s) => s.id === TOTAL_STEPS)?.title || "Validation & Paiement"}
+                          {spec.steps.find((s) => s.id === TOTAL_STEPS)?.title || "Validation & Signature"}
                         </h2>
 
                         <div className="checkbox-group">
@@ -1526,8 +1534,8 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
                           )}
                         </div>
 
-                        {/* #13 Facture proforma détaillée */}
-                        {spec.invoiceDetail && (
+                        {/* #13 Facture proforma détaillée — RETIRÉE de la dernière étape (CTA signature à la place) */}
+                        {spec.invoiceDetail && (false as boolean) && (
                           <div
                             id="invoiceBox"
                             className="invoice-box"
@@ -1646,8 +1654,8 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
                           </div>
                         )}
 
-                        {/* Facture simplifiée (fallback) */}
-                        {!spec.invoiceDetail && spec.invoice && (
+                        {/* Facture simplifiée — RETIRÉE de la dernière étape */}
+                        {!spec.invoiceDetail && spec.invoice && (false as boolean) && (
                           <div className="invoice-summary" style={{ marginTop: 24, padding: 16, background: "#fdfcf9", borderRadius: 8, border: "1px solid rgba(212,175,55,0.2)" }}>
                             <div style={{ fontWeight: 700, marginBottom: 8, fontSize: "0.9rem", textTransform: "uppercase", letterSpacing: "0.08em" }}>
                               {spec.invoice.label}
@@ -1680,8 +1688,7 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
                           style={{ marginTop: 16 }}
                           onClick={handleSubmit}
                         >
-                          {spec.payButton?.label?.replace("{amount}", totalPrice.toLocaleString("fr-FR")) ||
-                           (spec.invoiceDetail || spec.invoice ? `Payer ${totalPrice.toLocaleString("fr-FR")} FCFA (Mobile Money)` : "Valider et souscrire")}
+                          Procéder à la Signature →
                         </button>
                       </section>
                     </div>

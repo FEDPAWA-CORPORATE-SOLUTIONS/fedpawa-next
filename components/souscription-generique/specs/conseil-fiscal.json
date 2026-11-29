@@ -72,8 +72,12 @@
     },
     {
       "id": 6,
-      "title": "Validation",
-      "description": "Confirmez votre demande et validez les conditions avant de procéder au paiement.",
+      "title": "Documents & Validation",
+      "description": "Téléchargez les documents requis et validez les conditions sur cette même étape finale.",
+      "files": [
+        { "id": "identite", "title": "Pièce d'identité (CNI ou Passeport)", "hint": "Téléchargez votre pièce d'identité", "accept": "image/*,application/pdf", "required": true },
+        { "id": "statuts", "title": "Statuts de l'entreprise", "hint": "Téléchargez les statuts", "accept": "application/pdf", "required": true }
+      ],
       "checkboxes": [
         { "name": "chkCgv", "label": "J'accepte expressément les Conditions Générales de Vente et la Politique de Confidentialité de FEDPAWA CORPORATE SOLUTIONS SARL.", "required": true, "errorRequired": "Vous devez accepter les CGV" },
         { "name": "chkCadre", "label": "Je reconnais que la prestation de conseil juridique et fiscal est régie par une convention de prestation de services.", "required": true, "errorRequired": "Vous devez accepter le cadre contractuel" },
