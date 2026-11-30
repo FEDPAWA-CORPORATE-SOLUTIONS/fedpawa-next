@@ -188,6 +188,7 @@ export default function SouscriptionNouveauFlux({
   const [virementError, setVirementError] = useState<string | null>(null);
   const [virementSuccess, setVirementSuccess] = useState(false);
   const [paiementVirementId, setPaiementVirementId] = useState<number | null>(null);
+  const [virementStatut, setVirementStatut] = useState<{ statut: string; motif_rejet?: string | null } | null>(null);
   const [infosBancaires, setInfosBancaires] = useState<{
     nom_titulaire: string;
     numero_compte: string;
@@ -653,6 +654,26 @@ export default function SouscriptionNouveauFlux({
       setVirementLoading(false);
     }
   };
+
+  // Récupère le statut du virement depuis le backend
+  const fetchVirementStatut = useCallback(async () => {
+    if (!draftId) return;
+    try {
+      const res = await apiAuthGet<{
+        statut: string;
+        motif_rejet?: string | null;
+      }>(`/api/v1/souscription/${draftId}/paiement-virement/status`);
+      setVirementStatut(res);
+    } catch {
+      // Ignore les erreurs : le statut sera affiché comme "en attente" par défaut
+    }
+  }, [draftId]);
+
+  useEffect(() => {
+    if (virementStep === 'confirmer') {
+      fetchVirementStatut();
+    }
+  }, [virementStep, fetchVirementStatut]);
 
   // Demande d'OTP pour la signature
   const handleRequestOtp = async () => {
@@ -1456,42 +1477,112 @@ export default function SouscriptionNouveauFlux({
                               )}
 
                               {virementStep === 'confirmer' && (
-                                <div className="bg-green-50 border border-green-200 rounded-lg p-6">
-                                  <h3 style={{ fontSize: "1rem", color: "#15294D", marginBottom: 12 }}>
-                                    En attente de validation
-                                  </h3>
-                                  <p className="text-sm text-gray-700 mb-6">
-                                    Votre preuve de virement a été envoyée. Notre équipe va vérifier votre virement et valider votre souscription. Ce processus peut prendre quelques heures.
-                                  </p>
-                                  <div className="mt-6">
-                                    <p className="text-sm text-gray-600">
-                                      Besoin d'aide ? Contactez notre support sur WhatsApp :
-                                    </p>
-                                    <a
-                                      href="https://wa.me/237691704802?text=Bonjour, j'ai effectué un virement bancaire pour ma souscription FEDPAWA. Je souhaite avoir des informations sur l'état de validation."
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="inline-flex items-center gap-2 bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700"
-                                    >
-                                      <span>💬</span> Contacter le support WhatsApp
-                                    </a>
-                                  </div>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setVirementStep('infos');
-                                      setVirementForm({
-                                        titulaire_compte: '',
-                                        banque_origine: '',
-                                        derniers_chiffres_compte: '',
-                                        reference_transaction: '',
-                                        preuve_file: null,
-                                      });
-                                    }}
-                                    className="btn btn-outline btn-block"
-                                  >
-                                    Nouveau virement
-                                  </button>
+                                <div className="rounded-lg p-6">
+                                  {virementStatut?.statut === 'valide' ? (
+                                    <div className="bg-green-50 border border-green-200">
+                                      <h3 style={{ fontSize: "1rem", color: "#15294D", marginBottom: 12 }}>
+                                        ✅ Virement approuvé
+                                      </h3>
+                                      <p className="text-sm text-gray-700 mb-6">
+                                        Votre preuve de virement a été validée par notre équipe. Votre souscription est maintenant activée.
+                                      </p>
+                                      <div className="mt-6">
+                                        <p className="text-sm text-gray-600">
+                                          Besoin d'aide ? Contactez notre support sur WhatsApp :
+                                        </p>
+                                        <a
+                                          href="https://wa.me/237691704802?text=Bonjour, mon virement bancaire a été approuvé pour ma souscription FEDPAWA."
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="inline-flex items-center gap-2 bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700"
+                                        >
+                                          <span>💬</span> Contacter le support WhatsApp
+                                        </a>
+                                      </div>
+                                    </div>
+                                  ) : virementStatut?.statut === 'rejete' ? (
+                                    <div className="bg-red-50 border border-red-200">
+                                      <h3 style={{ fontSize: "1rem", color: "#15294D", marginBottom: 12 }}>
+                                        ❌ Virement rejeté
+                                      </h3>
+                                      <p className="text-sm text-gray-700 mb-6">
+                                        Votre preuve de virement a été rejetée.
+                                        {virementStatut.motif_rejet ? (
+                                          <span className="font-medium text-red-700 block mt-2">
+                                            Motif : {virementStatut.motif_rejet}
+                                          </span>
+                                        ) : null}
+                                      </p>
+                                      <div className="mt-6">
+                                        <p className="text-sm text-gray-600">
+                                          Besoin d'aide ? Contactez notre support sur WhatsApp :
+                                        </p>
+                                        <a
+                                          href="https://wa.me/237691704802?text=Bonjour, mon virement bancaire a été rejeté pour ma souscription FEDPAWA. Je souhaite avoir des informations sur le motif."
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="inline-flex items-center gap-2 bg-red-600 text-white px-4 py-2 rounded hover:bg-red-700"
+                                        >
+                                          <span>💬</span> Contacter le support WhatsApp
+                                        </a>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setVirementStep('infos');
+                                          setVirementForm({
+                                            titulaire_compte: '',
+                                            banque_origine: '',
+                                            derniers_chiffres_compte: '',
+                                            reference_transaction: '',
+                                            preuve_file: null,
+                                          });
+                                          setVirementStatut(null);
+                                        }}
+                                        className="btn btn-outline btn-block"
+                                      >
+                                        Nouveau virement
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <div className="bg-green-50 border border-green-200">
+                                      <h3 style={{ fontSize: "1rem", color: "#15294D", marginBottom: 12 }}>
+                                        En attente de validation
+                                      </h3>
+                                      <p className="text-sm text-gray-700 mb-6">
+                                        Votre preuve de virement a été envoyée. Notre équipe va vérifier votre virement et valider votre souscription. Ce processus peut prendre quelques heures.
+                                      </p>
+                                      <div className="mt-6">
+                                        <p className="text-sm text-gray-600">
+                                          Besoin d'aide ? Contactez notre support sur WhatsApp :
+                                        </p>
+                                        <a
+                                          href="https://wa.me/237691704802?text=Bonjour, j'ai effectué un virement bancaire pour ma souscription FEDPAWA. Je souhaite avoir des informations sur l'état de validation."
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="inline-flex items-center gap-2 bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700"
+                                        >
+                                          <span>💬</span> Contacter le support WhatsApp
+                                        </a>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setVirementStep('infos');
+                                          setVirementForm({
+                                            titulaire_compte: '',
+                                            banque_origine: '',
+                                            derniers_chiffres_compte: '',
+                                            reference_transaction: '',
+                                            preuve_file: null,
+                                          });
+                                        }}
+                                        className="btn btn-outline btn-block"
+                                      >
+                                        Nouveau virement
+                                      </button>
+                                    </div>
+                                  )}
                                 </div>
                               )}
                             </div>
