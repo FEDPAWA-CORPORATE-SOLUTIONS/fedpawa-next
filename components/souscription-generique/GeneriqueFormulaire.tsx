@@ -371,7 +371,8 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
   const skipNextSave = useRef(false);
   const [invoice, setInvoice] = useState<{ dateStr: string; num: string } | null>(null);
   const [isCreationStructure, setIsCreationStructure] = useState(spec.statutStructure ? false : true);
-  const [debugDialog, setDebugDialog] = useState<{ title: string; message: string } | null>(null);
+  const [debugDialogOpen, setDebugDialogOpen] = useState(false);
+  const [debugDialog, setDebugDialog] = useState<{ title: string; message: string }[]>([]);
 
   const TOTAL_STEPS = spec.totalSteps;
   const DRAFT_KEY = spec.localStorageKey;
@@ -522,8 +523,9 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
   // Sécurité : quand le dialog de debug s'affiche, son contenu (réponses brutes
   // backend /upload et /souscription) est aussi écrit dans la console.
   useEffect(() => {
-    if (debugDialog) {
-      console.log("[DEBUG-DIALOG] " + debugDialog.title + "\n" + debugDialog.message);
+    if (debugDialog.length > 0) {
+      const last = debugDialog[debugDialog.length - 1];
+      console.log("[DEBUG-DIALOG] " + last.title + "\n" + last.message);
     }
   }, [debugDialog]);
 
@@ -774,7 +776,8 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
         }))) + "\n" +
         "form.files: " + JSON.stringify(form.files) + "\n" +
         "form.checkboxes: " + JSON.stringify({ chkCgv: form.chkCgv, chkCadre: form.chkCadre, chkExactitude: form.chkExactitude });
-      setDebugDialog({ title: "BLOCAGE 1 — VALIDATION", message: bloc1Msg });
+      setDebugDialogOpen(true);
+      setDebugDialog(prev => [...(prev || []), { title: "BLOCAGE 1 — VALIDATION", message: bloc1Msg }]);
       setErrors(errs);
       return;
     }
@@ -790,7 +793,8 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
         "form.noImmat: " + form.noImmat + "\n" +
         "spec.noImmat: " + spec.noImmat + "\n" +
         "form.statutStructure: " + form.statutStructure;
-      setDebugDialog({ title: "BLOCAGE 2 — NO IMMAT", message: bloc2Msg });
+      setDebugDialogOpen(true);
+      setDebugDialog(prev => [...(prev || []), { title: "BLOCAGE 2 — NO IMMAT", message: bloc2Msg }]);
       setSmartModal("open");
       return;
     }
@@ -811,12 +815,13 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
       const uploadedFiles = await uploadAllFiles();
       // Retour de /upload reçu : on affiche maintenant les réponses brutes.
       if (hasFileUploads) {
-        setDebugDialog({
+      setDebugDialogOpen(true);
+        setDebugDialog(prev => [...(prev || []), {
           title: "UPLOAD — RÉPONSE BACKEND (/upload)",
           message: "DEBUG UPLOAD — réponses brutes de /api/v1/souscription/upload (retour reçu) :\n" +
             "fichiers uploadés (chemins): " + JSON.stringify(uploadedFiles) + "\n" +
             "reponses brutes: " + JSON.stringify(uploadRawResponses.current),
-        });
+        }]);
       }
 
       const payload: any = { ...form };
@@ -840,9 +845,9 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
       // PAS de dialog ici : la requête /souscription est en pending. Le payload part
       // en console ; le dialog s'ouvrira sur la réponse reçue (BLOCAGE 5/7).
       console.log(envoiMsg);
-      // Fermer tout dialog ouvert (ex: réponses /upload) pendant l'envoi : rien
-      // ne doit s'afficher tant que la requête /souscription est en pending.
-      setDebugDialog(null);
+      // Ne rien effacer : garder tout l'historique des blocages (1, 2, 3, etc.)
+      // pour qu'ils s'affichent en cumul avec le blocage final (5 ou 6).
+      // L'entrée UPLOAD est remplacée naturellement si elle existe déjà.
 
       if (verif.unverified) {
         console.log("[BLOCAGE 3] EMAIL NON VERIFIE :", {
@@ -854,17 +859,28 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
           "verif.unverified: " + verif.unverified + "\n" +
           "verif.status: " + verif.status + "\n" +
           "verif.gateOpen: " + verif.gateOpen;
-        setDebugDialog({ title: "BLOCAGE 3 — EMAIL NON VERIFIE", message: bloc3Msg });
+      setDebugDialogOpen(true);
+        setDebugDialog(prev => [...(prev || []), { title: "BLOCAGE 3 — EMAIL NON VERIFIE", message: bloc3Msg }]);
         verif.requestGate();
         return;
       }
       const res = await apiAuthPost<any>(spec.endpoint, payload);
-      if (res.ok) {
+      if (res.ok || res.status === 'payment_pending') {
         localStorage.removeItem(DRAFT_KEY);
         // Stocker le draftId pour la redirection vers le flux unifié Signature → Paiement
-        const draftId = res.draft_id ?? res.id ?? res.draftId;
+        const draftId = res.draft_id ?? res.id ?? res.draftId ?? res.subscription_id;
         if (draftId) {
           localStorage.setItem('fedpawa_redirect_draft_id', String(draftId));
+        }
+        // Stocker les infos de paiement quand le statut est payment_pending
+        if (res.status === 'payment_pending') {
+          localStorage.setItem('fedpawa_payment_pending', JSON.stringify({
+            transaction_id: res.transaction_id,
+            subscription_id: res.subscription_id,
+            client_id: res.client_id,
+            numero_dossier: res.numero_dossier,
+            otp_demo: res.otp_demo,
+          }));
         }
         // Redirection vers le nouveau flux unifié (SouscriptionNouveauFlux)
         console.log("[BLOCAGE 7] REDIRECTION :", {
@@ -879,7 +895,8 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
           "redirectUrl: /souscription/signature-paiement\n" +
           "localStorage fedpawa_redirect_draft_id: " + (localStorage.getItem('fedpawa_redirect_draft_id') || 'rien') + "\n" +
           "reponse brute (/souscription): " + JSON.stringify(res);
-        setDebugDialog({ title: "BLOCAGE 7 — REDIRECTION", message: bloc7Msg });
+      setDebugDialogOpen(true);
+        setDebugDialog(prev => [...(prev || []), { title: "BLOCAGE 7 — REDIRECTION", message: bloc7Msg }]);
         window.location.href = '/souscription/signature-paiement';
       } else {
         console.log("[BLOCAGE 5] REPONSE API ERREUR :", {
@@ -909,7 +926,8 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
           "draftId resolu: " + ((res.draft_id ?? res.id ?? res.draftId) || 'AUCUN') + "\n" +
           "reponse brute: " + JSON.stringify(res) + "\n" +
           "reponse backend (/souscription) COMPLÈTE (sans troncature): " + JSON.stringify(res);
-        setDebugDialog({ title: "BLOCAGE 5 — REPONSE API ERREUR", message: bloc5Msg });
+        setDebugDialogOpen(true);
+        setDebugDialog(prev => [...(prev || []), { title: "BLOCAGE 5 — REPONSE API ERREUR", message: bloc5Msg }]);
         setErrors([res.message || "Erreur lors de la soumission"]);
       }
     } catch (err: any) {
@@ -926,7 +944,8 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
         "isEmailNonVerifieError: " + isEmailNonVerifieError(err) + "\n" +
         "detail: " + JSON.stringify(err) + "\n" +
         "exception backend COMPLÈTE (sans troncature): " + JSON.stringify(err);
-      setDebugDialog({ title: "BLOCAGE 6 — EXCEPTION", message: bloc6Msg });
+      setDebugDialogOpen(true);
+      setDebugDialog(prev => [...(prev || []), { title: "BLOCAGE 6 — EXCEPTION", message: bloc6Msg }]);
       if (isEmailNonVerifieError(err)) {
         verif.requestGate();
         return;
@@ -1821,24 +1840,29 @@ export default function GeneriqueFormulaire({ locale = "fr", spec }: GeneriqueFo
         </div>
       )}
 
-      {/* Debug dialog — replaces all alert() calls with COPY + CLOSE buttons */}
-      {debugDialog && (
+      {/* Debug dialog — affiche tous les messages des étapes en cumul (petite police) */}
+      {debugDialogOpen && debugDialog.length > 0 && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(8,12,24,0.7)", backdropFilter: "blur(2px)", zIndex: 10000, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
-          <div style={{ background: "var(--color-bg-main)", borderRadius: 14, maxWidth: 700, width: "100%", maxHeight: "80vh", padding: 0, boxShadow: "0 20px 60px rgba(0,0,0,0.4)", border: "1px solid var(--color-border)", overflow: "hidden", display: "flex", flexDirection: "column" }}>
+          <div style={{ background: "rgba(212, 175, 55, 0.05)", borderRadius: 14, maxWidth: 700, width: "100%", maxHeight: "80vh", padding: 0, boxShadow: "0 20px 60px rgba(0,0,0,0.4)", border: "3px solid #D4AF37", overflow: "hidden", display: "flex", flexDirection: "column" }}>
             <div style={{ padding: 20, borderBottom: "1px solid var(--color-border)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <h3 style={{ margin: 0, fontSize: "1.1rem" }}>{debugDialog.title}</h3>
-              <button type="button" onClick={() => setDebugDialog(null)} style={{ background: "none", border: "none", cursor: "pointer", fontSize: "1.5rem", lineHeight: 1, padding: 0, color: "var(--color-text-muted)" }}>&times;</button>
+              <h3 style={{ margin: 0, fontSize: "1.1rem" }}>FULL DEBUG DATAS ({debugDialog.length} étapes)</h3>
+              <button type="button" onClick={() => setDebugDialogOpen(false)} style={{ background: "none", border: "none", cursor: "pointer", fontSize: "1.5rem", lineHeight: 1, padding: 0, color: "var(--color-text-muted)" }}>&times;</button>
             </div>
-            <div style={{ padding: 20, overflowY: "auto", flex: 1 }}>
-              <pre style={{ margin: 0, fontSize: "0.8rem", lineHeight: 1.5, whiteSpace: "pre-wrap", wordBreak: "break-all", color: "var(--color-text)" }}>{debugDialog.message}</pre>
+            <div style={{ padding: 0, overflowY: "auto", flex: 1 }}>
+              {debugDialog.map((entry, i) => (
+                <div key={i} style={{ padding: 16, borderBottom: "1px solid var(--color-border)" }}>
+                  <div style={{ fontWeight: "bold", fontSize: "0.8rem", color: "var(--color-accent)", marginBottom: 4 }}>{entry.title}</div>
+                  <pre style={{ margin: 0, fontSize: "0.7rem", lineHeight: 1.4, whiteSpace: "pre-wrap", wordBreak: "break-all", color: "var(--color-text)" }}>{entry.message}</pre>
+                </div>
+              ))}
             </div>
             <div style={{ padding: "16px 20px", borderTop: "1px solid var(--color-border)", display: "flex", gap: 10, justifyContent: "flex-end" }}>
               <button type="button" className="btn btn-outline" onClick={() => {
-                navigator.clipboard.writeText(debugDialog.message).then(() => setDebugDialog(null));
+                navigator.clipboard.writeText(debugDialog.map(e => e.message).join("\n\n---\n\n")).then(() => setDebugDialog([]));
               }}>
-                COPIER
+                COPIER TOUT
               </button>
-              <button type="button" className="btn btn-primary" onClick={() => setDebugDialog(null)}>
+              <button type="button" className="btn btn-primary" onClick={() => setDebugDialogOpen(false)}>
                 FERMER
               </button>
             </div>
