@@ -55,10 +55,23 @@ interface TabKycProps {
   documentViewerPath?: string;
 }
 
+const LoadingLine = () => (
+  <div className="db-section" style={{ textAlign: "center", padding: 40 }}>
+    <p>Chargement...</p>
+  </div>
+);
+
+const ErrorLine = ({ message }: { message: string }) => (
+  <div className="db-section" style={{ textAlign: "center", padding: 40, color: "var(--color-danger)" }}>
+    <p>{message}</p>
+  </div>
+);
+
 export default function TabKyc({
   documentViewerPath = "/admin-document",
 }: TabKycProps) {
-  const { lists, loading, error, reload } = useAdminData();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const { toast } = useToast();
 
   const [view, setView] = useState<'list' | 'detail'>('list');
@@ -74,13 +87,18 @@ export default function TabKyc({
   const [completeMotif, setCompleteMotif] = useState("");
 
   const fetchClients = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
       const res = await apiAuthGet<{ clients: ApiKycClient[] }>("/api/v1/admin/kyc/clients");
       setClients(res.clients ?? []);
     } catch {
       setClients([]);
+      setError("Impossible de charger les clients KYC.");
+    } finally {
+      setLoading(false);
     }
-  }, [reload]);
+  }, []);
 
   useEffect(() => {
     fetchClients();
@@ -517,14 +535,6 @@ export default function TabKyc({
 }
 
 // ============================================================
-// Helpers partagés (chargement, erreur) — définis dans Component.tsx
+// Fin du composant TabKyc
 // ============================================================
 
-declare function LoadingLine(): React.ReactElement;
-declare function ErrorLine({ message }: { message: string }): React.ReactElement;
-declare function useAdminData(): {
-  lists: any;
-  loading: boolean;
-  error: string | null;
-  reload: () => void;
-};
