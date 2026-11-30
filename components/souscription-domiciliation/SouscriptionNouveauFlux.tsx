@@ -17,7 +17,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { apiAuthGet, apiAuthPost, authHeaders, fetchMe } from "@/lib/auth";
+import { apiAuthGet, apiAuthPost, apiAuthPostForm, authHeaders, fetchMe } from "@/lib/auth";
 import { ApiError, apiPost } from "@/lib/api";
 import { resolveFormError, ErrorContext } from "@/lib/form-errors";
 import { emailNonVerifieMessage, isEmailNonVerifieError } from "@/lib/verification";
@@ -175,6 +175,27 @@ export default function SouscriptionNouveauFlux({
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [paymentInitiated, setPaymentInitiated] = useState(false);
   const [paymentTransactionId, setPaymentTransactionId] = useState<string | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState<'campay' | 'virement'>('campay');
+  const [virementStep, setVirementStep] = useState<'infos' | 'attente' | 'preuve' | 'confirmer'>('infos');
+  const [virementForm, setVirementForm] = useState({
+    titulaire_compte: '',
+    banque_origine: '',
+    derniers_chiffres_compte: '',
+    reference_transaction: '',
+    preuve_file: null as File | null,
+  });
+  const [virementLoading, setVirementLoading] = useState(false);
+  const [virementError, setVirementError] = useState<string | null>(null);
+  const [virementSuccess, setVirementSuccess] = useState(false);
+  const [paiementVirementId, setPaiementVirementId] = useState<number | null>(null);
+  const [infosBancaires, setInfosBancaires] = useState<{
+    nom_titulaire: string;
+    numero_compte: string;
+    iban: string | null;
+    bic_swift: string | null;
+    nom_banque: string;
+    devise: string;
+  } | null>(null);
   const [auditEntries, setAuditEntries] = useState<{ timestamp: string; action: string; ip: string; details: Record<string, unknown> }[]>([]);
   const [pdfHash, setPdfHash] = useState<string | null>(null);
   const [debugDialog, setDebugDialog] = useState<{ title: string; message: string } | null>(null);
@@ -258,33 +279,33 @@ export default function SouscriptionNouveauFlux({
         setDebugDialog({ title: "BLOCAGE 8B — CHARGEMENT DRAFT API", message: bloc8BMsg });
         if (d && d.status === 'ok') {
           setForm({
-            statutStructure: d.statutStructure ?? "existante",
-            denomination: d.contrat_data?.nom || d.contrat_data?.denomination || "",
-            formeJuridique: d.contrat_data?.formeJuridique || "",
-            formeAutre: d.contrat_data?.formeAutre || "",
-            rccm: d.contrat_data?.rccm || "",
-            niu: d.contrat_data?.niu || "",
-            noImmat: d.contrat_data?.noImmat ?? false,
-            secteur: d.contrat_data?.secteur || "",
-            description: d.contrat_data?.description || "",
-            civilite: d.contrat_data?.civilite || "",
-            nomComplet: d.contrat_data?.nomComplet || d.contrat_data?.representant || "",
-            fonction: d.contrat_data?.fonction || d.contrat_data?.qualite || "",
-            nationalite: d.contrat_data?.nationalite || "",
-            typePiece: d.contrat_data?.typePiece || "",
-            numPiece: d.contrat_data?.numPiece || "",
-            email: d.signer_email || d.contrat_data?.email || "",
-            telephone: d.contrat_data?.telephone || "",
-            adresse: d.contrat_data?.adresse || "",
-            ville: d.contrat_data?.ville || "",
-            pays: d.contrat_data?.pays || "Cameroun",
+            statutStructure: (d.statutStructure as "existante" | "creation") ?? "existante",
+            denomination: (d.contrat_data?.nom || d.contrat_data?.denomination || "") as string,
+            formeJuridique: (d.contrat_data?.formeJuridique || "") as string,
+            formeAutre: (d.contrat_data?.formeAutre || "") as string,
+            rccm: (d.contrat_data?.rccm || "") as string,
+            niu: (d.contrat_data?.niu || "") as string,
+            noImmat: Boolean(d.contrat_data?.noImmat ?? false),
+            secteur: (d.contrat_data?.secteur || "") as string,
+            description: (d.contrat_data?.description || "") as string,
+            civilite: (d.contrat_data?.civilite || "") as string,
+            nomComplet: (d.contrat_data?.nomComplet || d.contrat_data?.representant || "") as string,
+            fonction: (d.contrat_data?.fonction || d.contrat_data?.qualite || "") as string,
+            nationalite: (d.contrat_data?.nationalite || "") as string,
+            typePiece: (d.contrat_data?.typePiece || "") as string,
+            numPiece: (d.contrat_data?.numPiece || "") as string,
+            email: (d.signer_email || d.contrat_data?.email || "") as string,
+            telephone: (d.contrat_data?.telephone || "") as string,
+            adresse: (d.contrat_data?.adresse || "") as string,
+            ville: (d.contrat_data?.ville || "") as string,
+            pays: (d.contrat_data?.pays || "Cameroun") as string,
             gamme: (d.pack?.startsWith("national-") ? "nationale" : "internationale") as "nationale" | "internationale",
-            pack: d.pack || "",
-            periodicite: d.contrat_data?.periodicite || "mensuel",
+            pack: (d.pack || "") as string,
+            periodicite: (d.contrat_data?.periodicite || "mensuel") as string,
             options: Array.isArray(d.contrat_data?.options) ? d.contrat_data.options : [],
-            chkCgv: d.contrat_data?.chkCgv ?? false,
-            chkCadre: d.contrat_data?.chkCadre ?? false,
-            chkExactitude: d.contrat_data?.chkExactitude ?? false,
+            chkCgv: Boolean(d.contrat_data?.chkCgv ?? false),
+            chkCadre: Boolean(d.contrat_data?.chkCadre ?? false),
+            chkExactitude: Boolean(d.contrat_data?.chkExactitude ?? false),
           });
           setPrix(d.prix || 0);
           setFlowToken(d.flow_token || null);
@@ -310,19 +331,20 @@ export default function SouscriptionNouveauFlux({
       try {
         const me = await fetchMe();
         if (me && me.authenticated) {
+          const m = me as unknown as Record<string, unknown>;
           setForm((f) => ({
             ...f,
-            denomination: me.denomination || f.denomination,
-            civilite: me.civilite || f.civilite,
-            nomComplet: me.fullName || f.nomComplet,
-            fonction: me.function || f.fonction,
-            nationalite: me.nationality || f.nationalite,
-            email: me.email || f.email,
-            telephone: me.phone || f.telephone,
-            adresse: me.address || f.adresse,
-            ville: me.city || f.ville,
-            rccm: me.rccm || f.rccm,
-            niu: me.niu || f.niu,
+            denomination: (m.denomination as string) || f.denomination,
+            civilite: (m.civilite as string) || f.civilite,
+            nomComplet: (m.fullName as string) || f.nomComplet,
+            fonction: (m.function as string) || f.fonction,
+            nationalite: (m.nationality as string) || f.nationalite,
+            email: (m.email as string) || f.email,
+            telephone: (m.phone as string) || f.telephone,
+            adresse: (m.address as string) || f.adresse,
+            ville: (m.city as string) || f.ville,
+            rccm: (m.rccm as string) || f.rccm,
+            niu: (m.niu as string) || f.niu,
           }));
         }
       } catch {
@@ -559,6 +581,76 @@ export default function SouscriptionNouveauFlux({
       );
     } finally {
       setLoading(false);
+    }
+  };
+
+  // ============================================================================
+  // Paiement par virement bancaire (hors ligne)
+  // ============================================================================
+  const initPaiementVirement = async () => {
+    if (!draftId) return;
+    setVirementLoading(true);
+    setVirementError(null);
+    try {
+      const res = await apiAuthPost<{
+        status: string;
+        paiement_id: number;
+        infos_bancaires: {
+          nom_titulaire: string;
+          numero_compte: string;
+          iban: string | null;
+          bic_swift: string | null;
+          nom_banque: string;
+          devise: string;
+        };
+        montant: number | null;
+        message: string;
+      }>(`/api/v1/souscription/${draftId}/paiement-virement/init`, {});
+      setPaiementVirementId(res.paiement_id ?? null);
+      setInfosBancaires(res.infos_bancaires);
+      setVirementStep('attente');
+    } catch (err) {
+      setVirementError(
+        err instanceof ApiError
+          ? resolveFormError(err, 'souscription', {
+              validation_generic: 'Impossible d\'initialiser le virement bancaire.',
+              cat_unknown: 'Erreur lors de l\'initialisation du virement.',
+            })
+          : 'Erreur lors de l\'initialisation du virement bancaire.'
+      );
+    } finally {
+      setVirementLoading(false);
+    }
+  };
+
+  const uploadPreuveVirement = async () => {
+    if (!draftId || !paiementVirementId || !virementForm.preuve_file) return;
+    setVirementLoading(true);
+    setVirementError(null);
+    try {
+      const formData = new FormData();
+      formData.append('preuve', virementForm.preuve_file);
+      formData.append('titulaire_compte', virementForm.titulaire_compte);
+      formData.append('banque_origine', virementForm.banque_origine);
+      formData.append('derniers_chiffres_compte', virementForm.derniers_chiffres_compte);
+      formData.append('reference_transaction', virementForm.reference_transaction);
+
+      const res = await apiAuthPostForm<{
+        status: string;
+        paiement_id: number;
+        preuve_path: string;
+        message: string;
+      }>(`/api/v1/souscription/${draftId}/paiement-virement/preuve`, formData);
+
+      setVirementStep('confirmer');
+    } catch (err) {
+      setVirementError(
+        err instanceof ApiError
+          ? err.message
+          : 'Erreur lors de l\'envoi de la preuve de virement.'
+      );
+    } finally {
+      setVirementLoading(false);
     }
   };
 
@@ -1125,54 +1217,287 @@ export default function SouscriptionNouveauFlux({
                       )}
 
                       {!paymentInitiated && (
-                        <form onSubmit={handlePay} className="space-y-4" noValidate>
+                        <div className="space-y-6">
+                          {/* Toggle de méthode de paiement */}
                           <div className="form-group">
                             <label className="block text-sm font-medium text-gray-700 mb-1">
-                              Opérateur de paiement
+                              Méthode de paiement
                             </label>
-                            <div className="space-y-2">
+                            <div className="flex gap-3">
                               <button
                                 type="button"
-                                onClick={() => setOperator("MTN")}
-                                className={`w-full border border-gray-300 rounded px-3 py-2 text-left ${operator === "MTN" ? "border-blue-500 bg-blue-50" : ""}`}
+                                onClick={() => setPaymentMethod('campay')}
+                                className={`w-full border border-gray-300 rounded px-3 py-2 text-left ${paymentMethod === 'campay' ? 'border-blue-500 bg-blue-50' : ''}`}
                               >
-                                MTN Mobile Money
+                                📱 Mobile Money (Campay)
                               </button>
                               <button
                                 type="button"
-                                onClick={() => setOperator("Orange")}
-                                className={`w-full border border-gray-300 rounded px-3 py-2 text-left ${operator === "Orange" ? "border-blue-500 bg-blue-50" : ""}`}
+                                onClick={() => setPaymentMethod('virement')}
+                                className={`w-full border border-gray-300 rounded px-3 py-2 text-left ${paymentMethod === 'virement' ? 'border-blue-500 bg-blue-50' : ''}`}
                               >
-                                Orange Money
+                                🏦 Virement bancaire
                               </button>
                             </div>
                           </div>
-                          <div className="form-group">
-                            <label className="block text-sm font-medium text-gray-700 mb-1">
-                              Numéro de téléphone
-                            </label>
-                            <input
-                              type="tel"
-                              value={phone}
-                              onChange={(e) => setPhone(e.target.value)}
-                              placeholder="+237 6XX XXX XXX"
-                              className="w-full border border-gray-300 rounded px-3 py-2"
-                              required
-                            />
-                            <small className="field-hint">
-                              Pour le test, utilisez le numéro simulé : 659542937
-                            </small>
-                          </div>
-                          <button
-                            type="submit"
-                            disabled={loading || !phone || !operator}
-                            className="btn btn-primary btn-block"
-                          >
-                            {loading ? "Paiement en cours…" : `Payer ${fmtFCFA(total)} FCFA`}
-                          </button>
-                        </form>
-                      )}
 
+                          {/* Formulaire Campay */}
+                          {paymentMethod === 'campay' && (
+                            <form onSubmit={handlePay} className="space-y-4" noValidate>
+                              <div className="form-group">
+                                <label className="block text-sm font-medium text-gray-700 mb-1">
+                                  Opérateur de paiement
+                                </label>
+                                <div className="space-y-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setOperator("MTN")}
+                                    className={`w-full border border-gray-300 rounded px-3 py-2 text-left ${operator === "MTN" ? "border-blue-500 bg-blue-50" : ""}`}
+                                  >
+                                    MTN Mobile Money
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setOperator("Orange")}
+                                    className={`w-full border border-gray-300 rounded px-3 py-2 text-left ${operator === "Orange" ? "border-blue-500 bg-blue-50" : ""}`}
+                                  >
+                                    Orange Money
+                                  </button>
+                                </div>
+                              </div>
+                              <div className="form-group">
+                                <label className="block text-sm font-medium text-gray-700 mb-1">
+                                  Numéro de téléphone
+                                </label>
+                                <input
+                                  type="tel"
+                                  value={phone}
+                                  onChange={(e) => setPhone(e.target.value)}
+                                  placeholder="+237 6XX XXX XXX"
+                                  className="w-full border border-gray-300 rounded px-3 py-2"
+                                  required
+                                />
+                                <small className="field-hint">
+                                  Pour le test, utilisez le numéro simulé : 659542937
+                                </small>
+                              </div>
+                              <button
+                                type="submit"
+                                disabled={loading || !phone || !operator}
+                                className="btn btn-primary btn-block"
+                              >
+                                {loading ? "Paiement en cours…" : `Payer ${fmtFCFA(total)} FCFA`}
+                              </button>
+                            </form>
+                          )}
+
+                          {/* Formulaire Virement bancaire */}
+                          {paymentMethod === 'virement' && (
+                            <div className="space-y-6">
+                              {virementStep === 'infos' && (
+                                <div className="bg-blue-50 border border-blue-200 rounded-lg p-6">
+                                  <h3 style={{ fontSize: "1rem", color: "#15294D", marginBottom: 12 }}>
+                                    Informations de virement bancaire
+                                  </h3>
+                                  <p style={{ fontSize: "0.85rem", color: "#64748b", marginBottom: 12 }}>
+                                    Effectuez un virement bancaire vers le compte FEDPAWA ci-dessous. Une fois le virement effectué, vous devrez uploader une preuve de paiement.
+                                  </p>
+                                  <div className="grid grid-cols-2 gap-4">
+                                    <div>
+                                      <p className="text-xs font-medium text-gray-600 uppercase">Titulaire du compte</p>
+                                      <p className="text-sm font-medium">{infosBancaires?.nom_titulaire || "—"}</p>
+                                    </div>
+                                    <div>
+                                      <p className="text-xs font-medium text-gray-600 uppercase">Numéro de compte</p>
+                                      <p className="text-sm font-medium">{infosBancaires?.numero_compte || "—"}</p>
+                                    </div>
+                                    <div>
+                                      <p className="text-xs font-medium text-gray-600 uppercase">IBAN</p>
+                                      <p className="text-sm font-medium">{infosBancaires?.iban || "—"}</p>
+                                    </div>
+                                    <div>
+                                      <p className="text-xs font-medium text-gray-600 uppercase">BIC / SWIFT</p>
+                                      <p className="text-sm font-medium">{infosBancaires?.bic_swift || "—"}</p>
+                                    </div>
+                                    <div>
+                                      <p className="text-xs font-medium text-gray-600 uppercase">Nom de la banque</p>
+                                      <p className="text-sm font-medium">{infosBancaires?.nom_banque || "—"}</p>
+                                    </div>
+                                    <div>
+                                      <p className="text-xs font-medium text-gray-600 uppercase">Devise</p>
+                                      <p className="text-sm font-medium">{infosBancaires?.devise || "XAF"}</p>
+                                    </div>
+                                    <div className="col-span-2">
+                                      <p className="text-xs font-medium text-gray-600 uppercase">Montant à virer</p>
+                                      <p className="text-sm font-medium font-bold">{fmtFCFA(total)} {infosBancaires?.devise}</p>
+                                    </div>
+                                  </div>
+                                  <div className="mt-6">
+                                    <button
+                                      type="button"
+                                      onClick={initPaiementVirement}
+                                      disabled={virementLoading}
+                                      className="btn btn-primary btn-block"
+                                    >
+                                      {virementLoading ? "Chargement…" : "J'ai effectué le virement"}
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+
+                              {virementStep === 'attente' && (
+                                <div className="bg-blue-50 border border-blue-200 rounded-lg p-6">
+                                  <h3 style={{ fontSize: "1rem", color: "#15294D", marginBottom: 12 }}>
+                                    En attente de votre virement
+                                  </h3>
+                                  <p className="text-sm text-gray-700 mb-6">
+                                    Effectuez le virement bancaire vers les coordonnées affichées ci-dessus. Une fois le virement réalisé, cliquez sur le bouton ci-dessous pour uploader votre preuve de paiement.
+                                  </p>
+                                  <button
+                                    type="button"
+                                    onClick={() => setVirementStep('preuve')}
+                                    className="btn btn-primary btn-block"
+                                  >
+                                    J'ai effectué le virement – uploader ma preuve
+                                  </button>
+                                </div>
+                              )}
+
+                              {virementStep === 'preuve' && (
+                                <div className="bg-blue-50 border border-blue-200 rounded-lg p-6">
+                                  <h3 style={{ fontSize: "1rem", color: "#15294D", marginBottom: 12 }}>
+                                    Preuve de virement
+                                  </h3>
+                                  <p className="text-sm text-gray-700 mb-6">
+                                    Uploadez une preuve de votre virement (capture d'écran, reçu bancaire, PDF de confirmation) et remplissez les informations ci-dessous.
+                                  </p>
+                                  <div className="space-y-3">
+                                    <div>
+                                      <label className="block text-sm font-medium text-gray-700 mb-1">
+                                        Nom complet du titulaire (celui qui a émis le virement)
+                                      </label>
+                                      <input
+                                        type="text"
+                                        value={virementForm.titulaire_compte}
+                                        onChange={(e) => setVirementForm({ ...virementForm, titulaire_compte: e.target.value })}
+                                        placeholder="Nom complet du titulaire"
+                                        className="w-full border border-gray-300 rounded px-3 py-2"
+                                        required
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block text-sm font-medium text-gray-700 mb-1">
+                                        Banque d'origine
+                                      </label>
+                                      <input
+                                        type="text"
+                                        value={virementForm.banque_origine}
+                                        onChange={(e) => setVirementForm({ ...virementForm, banque_origine: e.target.value })}
+                                        placeholder="Nom de votre banque"
+                                        className="w-full border border-gray-300 rounded px-3 py-2"
+                                        required
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block text-sm font-medium text-gray-700 mb-1">
+                                        4 derniers chiffres du compte émetteur (ou IBAN)
+                                      </label>
+                                      <input
+                                        type="text"
+                                        value={virementForm.derniers_chiffres_compte}
+                                        onChange={(e) => setVirementForm({ ...virementForm, derniers_chiffres_compte: e.target.value })}
+                                        placeholder="1234 ou IBAN"
+                                        className="w-full border border-gray-300 rounded px-3 py-2"
+                                        required
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block text-sm font-medium text-gray-700 mb-1">
+                                        Référence / Trace ID du virement
+                                      </label>
+                                      <input
+                                        type="text"
+                                        value={virementForm.reference_transaction}
+                                        onChange={(e) => setVirementForm({ ...virementForm, reference_transaction: e.target.value })}
+                                        placeholder="Référence ou trace du virement"
+                                        className="w-full border border-gray-300 rounded px-3 py-2"
+                                        required
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block text-sm font-medium text-gray-700 mb-1">
+                                        Pièce jointe (screenshot, reçu PDF)
+                                      </label>
+                                      <input
+                                        type="file"
+                                        accept="image/*,application/pdf"
+                                        className="w-full border border-gray-300 rounded px-3 py-2"
+                                        required
+                                        onChange={(e) => {
+                                          if (e.target.files?.[0]) {
+                                            setVirementForm((prev) => ({
+                                              ...prev,
+                                              preuve_file: e.target.files![0],
+                                            }));
+                                          }
+                                        }}
+                                      />
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={uploadPreuveVirement}
+                                      disabled={virementLoading || !virementForm.titulaire_compte || !virementForm.banque_origine || !virementForm.derniers_chiffres_compte || !virementForm.reference_transaction || !virementForm.preuve_file}
+                                      className="btn btn-primary btn-block"
+                                    >
+                                      {virementLoading ? "Envoi de la preuve…" : "Envoyer la preuve de virement"}
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+
+                              {virementStep === 'confirmer' && (
+                                <div className="bg-green-50 border border-green-200 rounded-lg p-6">
+                                  <h3 style={{ fontSize: "1rem", color: "#15294D", marginBottom: 12 }}>
+                                    En attente de validation
+                                  </h3>
+                                  <p className="text-sm text-gray-700 mb-6">
+                                    Votre preuve de virement a été envoyée. Notre équipe va vérifier votre virement et valider votre souscription. Ce processus peut prendre quelques heures.
+                                  </p>
+                                  <div className="mt-6">
+                                    <p className="text-sm text-gray-600">
+                                      Besoin d'aide ? Contactez notre support sur WhatsApp :
+                                    </p>
+                                    <a
+                                      href="https://wa.me/237691704802?text=Bonjour, j'ai effectué un virement bancaire pour ma souscription FEDPAWA. Je souhaite avoir des informations sur l'état de validation."
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-2 bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700"
+                                    >
+                                      <span>💬</span> Contacter le support WhatsApp
+                                    </a>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setVirementStep('infos');
+                                      setVirementForm({
+                                        titulaire_compte: '',
+                                        banque_origine: '',
+                                        derniers_chiffres_compte: '',
+                                        reference_transaction: '',
+                                        preuve_file: null,
+                                      });
+                                    }}
+                                    className="btn btn-outline btn-block"
+                                  >
+                                    Nouveau virement
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
                       {paymentInitiated && (
                         <div style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 8, padding: 16, marginTop: 16, color: "#166534" }}>
                           <p style={{ margin: 0, fontSize: "0.85rem" }}>
