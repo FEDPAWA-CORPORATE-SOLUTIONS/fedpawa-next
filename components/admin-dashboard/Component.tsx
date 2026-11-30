@@ -272,7 +272,7 @@ function AdminDataProvider({ children }: { children: React.ReactNode }) {
 
   const kycPending =
     overview?.stats?.kyc_en_cours ??
-    (lists?.kyc ?? []).filter(
+    (lists?.kyc?.data ?? []).filter(
       (k) => k.statuts === "en_cours" || k.statuts === "en_attente",
     ).length;
 
@@ -323,7 +323,7 @@ function ErrorLine({ message }: { message: string }) {
 
 function TabOverview({ onSwitch }: { onSwitch: (tab: TabId) => void }) {
   const { lists, overview, loading, error, kycPending } = useAdminData();
-  const contactNouveau = (lists?.contact_messages ?? []).filter(
+  const contactNouveau = (lists?.contact_messages?.data ?? []).filter(
     (m) => m.statut === "nouveau",
   ).length;
 
@@ -331,12 +331,12 @@ function TabOverview({ onSwitch }: { onSwitch: (tab: TabId) => void }) {
   if (error) return <ErrorLine message={error} />;
 
   const k = overview?.stats ?? {};
-  const paiementsRecus = (lists?.paiements ?? []).reduce(
+  const paiementsRecus = (lists?.paiements?.data ?? []).reduce(
     (t, p) => t + (p.statut === "recu" ? Number(p.montant ?? 0) : 0),
     0,
   );
-  const ticketsOpen = (lists?.tickets ?? []).filter((t) => t.statut === "open").length;
-  const msgsClients = (lists?.messages ?? []).filter((m) => m.sender_type === "client").length;
+  const ticketsOpen = (lists?.tickets?.data ?? []).filter((t) => t.statut === "open").length;
+  const msgsClients = (lists?.messages?.data ?? []).filter((m) => m.sender_type === "client").length;
 
   return (
     <div className="db-tab-content active" id="tab-dashboard">
@@ -465,7 +465,7 @@ function TabClients() {
   const { lists, loading, error } = useAdminData();
   const { toast } = useToast();
   const [search, setSearch] = useState("");
-  const clients: ApiAdminClient[] = lists?.clients ?? [];
+  const clients: ApiAdminClient[] = lists?.clients?.data ?? [];
   const filtered = search
     ? clients.filter(
         (c) =>
@@ -575,7 +575,7 @@ function TabClients() {
 function TabAbonnements() {
   const { lists, loading, error } = useAdminData();
   const { toast } = useToast();
-  const abonnements: ApiAdminSubscription[] = lists?.abonnements ?? [];
+  const abonnements: ApiAdminSubscription[] = lists?.abonnements?.data ?? [];
 
   return (
     <div className="db-tab-content active" id="tab-abonnements">
@@ -631,7 +631,7 @@ function TabAbonnements() {
 function TabPaiements() {
   const { lists, loading, error } = useAdminData();
   const { toast } = useToast();
-  const paiements: ApiAdminPaiement[] = lists?.paiements ?? [];
+  const paiements: ApiAdminPaiement[] = lists?.paiements?.data ?? [];
   const [paiementSearch, setPaiementSearch] = useState("");
   const [paiementFilter, setPaiementFilter] = useState("");
 
@@ -759,8 +759,8 @@ function TabPaiements() {
 function TabCourriers() {
   const { lists, loading, error, reload } = useAdminData();
   const { toast } = useToast();
-  const courriers: ApiAdminCourrier[] = lists?.courriers ?? [];
-  const clients = lists?.clients ?? [];
+  const courriers: ApiAdminCourrier[] = lists?.courriers?.data ?? [];
+  const clients = lists?.clients?.data ?? [];
   const [clientId, setClientId] = useState("");
   const [dateReception, setDateReception] = useState("");
   const [notify, setNotify] = useState(true);
@@ -983,7 +983,7 @@ function TabCourriers() {
 function TabContrats({ documentViewerPath = "/admin-document" }: { documentViewerPath?: string }) {
   const { lists, loading, error } = useAdminData();
   const { toast } = useToast();
-  const contrats: ApiAdminContrat[] = lists?.contrats ?? [];
+  const contrats: ApiAdminContrat[] = lists?.contrats?.data ?? [];
   const [contratSearch, setContratSearch] = useState("");
   const [contratFilter, setContratFilter] = useState("");
 
@@ -1224,7 +1224,7 @@ function TabContrats({ documentViewerPath = "/admin-document" }: { documentViewe
 function TabTickets() {
   const { lists, loading, error, reload } = useAdminData();
   const { toast } = useToast();
-  const tickets: ApiTicket[] = lists?.tickets ?? [];
+  const tickets: ApiTicket[] = lists?.tickets?.data ?? [];
   const ticketsOpen = tickets.filter((t) => t.statut !== "closed" && t.statut !== "resolved").length;
   const [replyingTicketId, setReplyingTicketId] = useState<number | null>(null);
   const [replyText, setReplyText] = useState("");
@@ -1361,10 +1361,10 @@ function TabTickets() {
               <table className="db-table">
                 <thead><tr><th>ID</th><th>Nom</th><th>E-mail</th><th>Sujet</th><th>Message</th><th>Réception</th><th>Statut</th></tr></thead>
                 <tbody>
-                  {((lists?.contact_messages ?? []) as ApiContactMessage[]).length === 0 ? (
+                  {((lists?.contact_messages?.data ?? []) as ApiContactMessage[]).length === 0 ? (
                     <EmptyRow cols={7} msg="Aucun message de contact" />
                   ) : (
-                    (lists?.contact_messages ?? []).map((m) => (
+                    (lists?.contact_messages?.data ?? []).map((m) => (
                       <tr key={m.id}>
                         <td>#{m.id}</td>
                         <td>{m.nom ?? "—"}</td>
@@ -1393,7 +1393,7 @@ function TabTickets() {
 function TabMessages() {
   const { lists, loading, error, reload, overview } = useAdminData();
   const { toast } = useToast();
-  const messages: ApiMailMessage[] = lists?.messages ?? [];
+  const messages: ApiMailMessage[] = lists?.messages?.data ?? [];
   const throttled: ApiThrottle[] = overview?.throttled ?? [];
   const [replyingMessageId, setReplyingMessageId] = useState<number | null>(null);
   const [replyMessageText, setReplyMessageText] = useState("");
@@ -1600,7 +1600,7 @@ function TabStats() {
   };
 
   const k = overview?.stats ?? {};
-  const ticketsEnAttente = (lists?.tickets ?? []).filter(
+  const ticketsEnAttente = (lists?.tickets?.data ?? []).filter(
     (t) => t.statut !== "closed" && t.statut !== "resolved",
   ).length;
 
