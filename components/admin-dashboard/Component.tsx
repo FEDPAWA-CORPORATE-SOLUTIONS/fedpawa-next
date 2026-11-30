@@ -58,6 +58,7 @@ type TabId =
   | "kyc"
   | "tickets"
   | "messages"
+  | "virements"
   | "stats"
   | "mails";
 
@@ -78,6 +79,7 @@ const NAV_ITEMS: NavItem[] = [
   { tab: "kyc", label: "Validation KYC", svg: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 12l2 2 4-4" /><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" /><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" /></svg> },
   { tab: "tickets", label: "Support Client", svg: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10" /><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg> },
   { tab: "messages", label: "Messagerie", svg: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg> },
+  { tab: "virements", label: "Virements", svg: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 2c2.31 0 4.42.6 6.32 1.76l1.54-1.54a4 4 0 0 1-5.6-5.6l-1.53 1.53a10 10 0 0 0-11.26 2.38l1.53-1.53A4 4 0 0 1 3 11.26l1.53 1.53A10 10 0 0 0 12 22c4.04 0 7.84-2.48 9.8-6.32l1.53 1.53A4 4 0 0 1 20 15a4 4 0 0 1-4-4z" /></svg> },
   { tab: "stats", label: "Stats & Paramètres", svg: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="20" x2="18" y2="10" /><line x1="12" y1="20" x2="12" y2="4" /><line x1="6" y1="20" x2="6" y2="14" /></svg> },
   { tab: "mails", label: "Boîte Mail", href: "/admin/mails", svg: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" style={{ color: "var(--color-gold)", width: 36, height: 36 }}><rect x="2" y="3" width="20" height="14" rx="2" ry="2" /><polyline points="22,6 12,13 2,6" /></svg> },
 ];
@@ -198,6 +200,7 @@ export default function AdminDashboard({
           {activeTab === "kyc" && <TabKyc />}
           {activeTab === "tickets" && <TabTickets />}
           {activeTab === "messages" && <TabMessages />}
+          {activeTab === "virements" && <TabVirements />}
           {activeTab === "stats" && <TabStats />}
         </main>
       </div>
@@ -456,6 +459,7 @@ function TabOverview({ onSwitch }: { onSwitch: (tab: TabId) => void }) {
     </div>
   );
 }
+
 
 // ==========================================================
 // Clients
@@ -1658,6 +1662,162 @@ function TabStats() {
             <div className={`status-toggle${toggles.maintenance ? " active" : ""}`} role="button" tabIndex={0} aria-pressed={toggles.maintenance} onClick={() => toggle("maintenance")} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") toggle("maintenance"); }} />
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** ============================================================
+ * Tab Virements bancaires — gestion des preuves de virement en attente
+ * ============================================================ */
+function TabVirements() {
+  const [virements, setVirements] = useState<any[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [treatingId, setTreatingId] = useState<number | null>(null);
+  const { toast } = useToast();
+
+  const fetchVirements = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await apiAuthGet<{ virements: any[] }>(
+        "/api/v1/admin/paiements-virements/en-attente"
+      );
+      setVirements(res.virements ?? []);
+    } catch (err: any) {
+      setError(err instanceof Error ? err.message : "Erreur lors du chargement des virements.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const valider = async (id: number) => {
+    setTreatingId(id);
+    try {
+      await apiAuthPost(`/api/v1/admin/paiements-virements/${id}/valider`, {});
+      setVirements((prev) => prev.map((v) => v.id === id ? { ...v, statut: "valide" } : v));
+      toast("Virement validé.", "success");
+    } catch (err: any) {
+      toast(err instanceof Error ? err.message : "Erreur lors de la validation.", "error");
+    } finally {
+      setTreatingId(null);
+    }
+  };
+
+  const rejetter = async (id: number) => {
+    const motif = window.prompt("Motif du rejet :");
+    if (!motif || !motif.trim()) return;
+    setTreatingId(id);
+    try {
+      await apiAuthPost(`/api/v1/admin/paiements-virements/${id}/rejeter`, { motif_rejet: motif.trim() });
+      setVirements((prev) => prev.map((v) => v.id === id ? { ...v, statut: "rejete" } : v));
+      toast("Virement rejeté.", "success");
+    } catch (err: any) {
+      toast(err instanceof Error ? err.message : "Erreur lors du rejet.", "error");
+    } finally {
+      setTreatingId(null);
+    }
+  };
+
+  useEffect(() => {
+    fetchVirements();
+  }, [fetchVirements]);
+
+  return (
+    <div className="db-tab-content active" id="tab-virements">
+      <div className="db-welcome">
+        <div>
+          <h1>Virements Bancaires</h1>
+          <p>Gestion des preuves de virement soumises par les clients.</p>
+        </div>
+        <button
+          type="button"
+          className="btn btn-outline btn-sm"
+          onClick={() => fetchVirements()}
+        >
+          Actualiser
+        </button>
+      </div>
+      <div className="db-section">
+        {loading ? <LoadingLine /> : null}
+        {error ? <ErrorLine message={error} /> : null}
+        {!loading && !error && (
+          <div className="db-table-wrap">
+            <table className="db-table">
+              <thead>
+                <tr>
+                  <th>Client</th>
+                  <th>Montant</th>
+                  <th>Titulaire (virement)</th>
+                  <th>Référence / Trace ID</th>
+                  <th>Date soumission</th>
+                  <th>Statut</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {virements.length === 0 ? (
+                  <EmptyRow cols={7} msg="Aucun virement en attente." />
+                ) : (
+                  virements.map((v) => (
+                    <tr key={v.id}>
+                      <td>
+                        <div>
+                          <div style={{ fontWeight: 600 }}>{v.client_nom || "—"}</div>
+                          <div style={{ fontSize: "0.75rem", color: "#64748b" }}>{v.client_email || "—"}</div>
+                        </div>
+                      </td>
+                      <td>{v.montant !== undefined ? fmtFCFA(Number(v.montant)) : "—"}</td>
+                      <td>{v.titulaire_compte || "—"}</td>
+                      <td style={{ fontSize: "0.75rem", wordBreak: "break-all" }}>{v.reference_transaction || "—"}</td>
+                      <td>{fmtDate(v.date_soumission)}</td>
+                      <td>
+                        <span className={`badge ${v.statut === "valide" ? "badge-success" : v.statut === "rejete" ? "badge-danger" : "badge-warning"}`}>
+                          {v.statut === "valide" ? "Validé" : v.statut === "rejete" ? "Rejeté" : "En attente"}
+                        </span>
+                      </td>
+                      <td>
+                        {v.statut === "en_attente" ? (
+                          <div style={{ display: "flex", gap: 4 }}>
+                            <ButtonLoader
+                              isLoading={treatingId === v.id}
+                              delayMs={150}
+                            >
+                              <button
+                                type="button"
+                                className="btn btn-success btn-sm"
+                                onClick={() => valider(v.id)}
+                                disabled={treatingId === v.id}
+                              >
+                                Valider
+                              </button>
+                            </ButtonLoader>
+                            <ButtonLoader
+                              isLoading={treatingId === v.id}
+                              delayMs={150}
+                            >
+                              <button
+                                type="button"
+                                className="btn btn-danger btn-sm"
+                                onClick={() => rejetter(v.id)}
+                                disabled={treatingId === v.id}
+                              >
+                                Rejeter
+                              </button>
+                            </ButtonLoader>
+                          </div>
+                        ) : (
+                          <span style={{ fontSize: "0.75rem" }}>{v.statut === "valide" ? "✓ Validé" : "✗ Rejeté"}</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );
