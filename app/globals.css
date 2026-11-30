@@ -3969,6 +3969,16 @@ html[data-mode="dark"] .global-loader-message {
   flex-direction: column;
   flex: 1;
   min-height: 0;
+  direction: ltr !important;
+  text-align: left !important;
+}
+
+/* Forcer LTR sur l'éditeur rich-text et tout son contenu */
+.mail-compose-body-field [contenteditable],
+.mail-compose-body-field [dir="ltr"],
+.mail-compose-body-field .rich-text-editor {
+  direction: ltr !important;
+  text-align: left !important;
 }
 
 .mail-compose-textarea {
