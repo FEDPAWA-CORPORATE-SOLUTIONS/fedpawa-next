@@ -200,7 +200,21 @@ export default function AdminDashboard({
           {activeTab === "kyc" && <TabKyc />}
           {activeTab === "tickets" && <TabTickets />}
           {activeTab === "messages" && <TabMessages />}
-          {activeTab === "virements" && <TabVirements />}
+          {activeTab === "virements" && (
+            <div className="db-tab-content active" id="tab-virements">
+              <div className="db-welcome">
+                <div>
+                  <h1>Virements Bancaires</h1>
+                  <p>Gestion des preuves de virement soumises par les clients.</p>
+                </div>
+              </div>
+              <div className="db-section">
+                <div className="text-center py-20 text-gray-600">
+                  Onglet Virements en cours de déploiement.
+                </div>
+              </div>
+            </div>
+          )}
           {activeTab === "stats" && <TabStats />}
         </main>
       </div>
@@ -1670,155 +1684,4 @@ function TabStats() {
 /** ============================================================
  * Tab Virements bancaires — gestion des preuves de virement en attente
  * ============================================================ */
-function TabVirements() {
-  const [virements, setVirements] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [treatingId, setTreatingId] = useState<number | null>(null);
-  const { toast } = useToast();
 
-  const fetchVirements = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await apiAuthGet<{ virements: any[] }>(
-        "/api/v1/admin/paiements-virements/en-attente"
-      );
-      setVirements(res.virements ?? []);
-    } catch (err: any) {
-      setError(err instanceof Error ? err.message : "Erreur lors du chargement des virements.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  const valider = async (id: number) => {
-    setTreatingId(id);
-    try {
-      await apiAuthPost(`/api/v1/admin/paiements-virements/${id}/valider`, {});
-      setVirements((prev) => prev.map((v) => v.id === id ? { ...v, statut: "valide" } : v));
-      toast("Virement validé.", "success");
-    } catch (err: any) {
-      toast(err instanceof Error ? err.message : "Erreur lors de la validation.", "error");
-    } finally {
-      setTreatingId(null);
-    }
-  };
-
-  const rejetter = async (id: number) => {
-    const motif = window.prompt("Motif du rejet :");
-    if (!motif || !motif.trim()) return;
-    setTreatingId(id);
-    try {
-      await apiAuthPost(`/api/v1/admin/paiements-virements/${id}/rejeter`, { motif_rejet: motif.trim() });
-      setVirements((prev) => prev.map((v) => v.id === id ? { ...v, statut: "rejete" } : v));
-      toast("Virement rejeté.", "success");
-    } catch (err: any) {
-      toast(err instanceof Error ? err.message : "Erreur lors du rejet.", "error");
-    } finally {
-      setTreatingId(null);
-    }
-  };
-
-  useEffect(() => {
-    fetchVirements();
-  }, [fetchVirements]);
-
-  return (
-    <div className="db-tab-content active" id="tab-virements">
-      <div className="db-welcome">
-        <div>
-          <h1>Virements Bancaires</h1>
-          <p>Gestion des preuves de virement soumises par les clients.</p>
-        </div>
-        <button
-          type="button"
-          className="btn btn-outline btn-sm"
-          onClick={() => fetchVirements()}
-        >
-          Actualiser
-        </button>
-      </div>
-      <div className="db-section">
-        {loading ? <LoadingLine /> : null}
-        {error ? <ErrorLine message={error} /> : null}
-        {!loading && !error && (
-          <div className="db-table-wrap">
-            <table className="db-table">
-              <thead>
-                <tr>
-                  <th>Client</th>
-                  <th>Montant</th>
-                  <th>Titulaire (virement)</th>
-                  <th>Référence / Trace ID</th>
-                  <th>Date soumission</th>
-                  <th>Statut</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {virements.length === 0 ? (
-                  <EmptyRow cols={7} msg="Aucun virement en attente." />
-                ) : (
-                  virements.map((v) => (
-                    <tr key={v.id}>
-                      <td>
-                        <div>
-                          <div style={{ fontWeight: 600 }}>{v.client_nom || "—"}</div>
-                          <div style={{ fontSize: "0.75rem", color: "#64748b" }}>{v.client_email || "—"}</div>
-                        </div>
-                      </td>
-                      <td>{v.montant !== undefined ? fmtFCFA(Number(v.montant)) : "—"}</td>
-                      <td>{v.titulaire_compte || "—"}</td>
-                      <td style={{ fontSize: "0.75rem", wordBreak: "break-all" }}>{v.reference_transaction || "—"}</td>
-                      <td>{fmtDate(v.date_soumission)}</td>
-                      <td>
-                        <span className={`badge ${v.statut === "valide" ? "badge-success" : v.statut === "rejete" ? "badge-danger" : "badge-warning"}`}>
-                          {v.statut === "valide" ? "Validé" : v.statut === "rejete" ? "Rejeté" : "En attente"}
-                        </span>
-                      </td>
-                      <td>
-                        {v.statut === "en_attente" ? (
-                          <div style={{ display: "flex", gap: 4 }}>
-                            <ButtonLoader
-                              isLoading={treatingId === v.id}
-                              delayMs={150}
-                            >
-                              <button
-                                type="button"
-                                className="btn btn-success btn-sm"
-                                onClick={() => valider(v.id)}
-                                disabled={treatingId === v.id}
-                              >
-                                Valider
-                              </button>
-                            </ButtonLoader>
-                            <ButtonLoader
-                              isLoading={treatingId === v.id}
-                              delayMs={150}
-                            >
-                              <button
-                                type="button"
-                                className="btn btn-danger btn-sm"
-                                onClick={() => rejetter(v.id)}
-                                disabled={treatingId === v.id}
-                              >
-                                Rejeter
-                              </button>
-                            </ButtonLoader>
-                          </div>
-                        ) : (
-                          <span style={{ fontSize: "0.75rem" }}>{v.statut === "valide" ? "✓ Validé" : "✗ Rejeté"}</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
